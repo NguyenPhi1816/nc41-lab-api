@@ -1,16 +1,13 @@
-import {
-  BadRequestException,
-  NotFoundException,
-  PayloadTooLargeException,
-} from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { FilmStockId, PhotoSource } from '@prisma/client';
 import { MediaService } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PhotosService } from './photos.service';
 
-describe('PhotosService', () => {
+describe('PhotosService (Google Drive)', () => {
   const userId = '11111111-1111-4111-8111-111111111111';
   const photoId = '22222222-2222-4222-8222-222222222222';
+  const googleAccessToken = 'ya29.test_google_drive_access_token';
 
   let service: PhotosService;
   let prisma: {
@@ -33,8 +30,9 @@ describe('PhotosService', () => {
     };
   };
   let mediaService: {
-    deleteAsset: jest.Mock;
-    deleteAssets: jest.Mock;
+    verifyOwnedDriveFile: jest.Mock;
+    deleteDriveFile: jest.Mock;
+    deleteDriveFiles: jest.Mock;
   };
 
   beforeEach(() => {
@@ -59,8 +57,9 @@ describe('PhotosService', () => {
     };
 
     mediaService = {
-      deleteAsset: jest.fn().mockResolvedValue(undefined),
-      deleteAssets: jest.fn().mockResolvedValue(undefined),
+      verifyOwnedDriveFile: jest.fn().mockResolvedValue({ id: 'file_1234567890' }),
+      deleteDriveFile: jest.fn().mockResolvedValue(undefined),
+      deleteDriveFiles: jest.fn().mockResolvedValue(undefined),
     };
 
     service = new PhotosService(
@@ -69,44 +68,27 @@ describe('PhotosService', () => {
     );
   });
 
-  it('rejects originalPublicId outside the authenticated user folder', async () => {
+  it('rejects malformed Google Drive file ID on create', async () => {
     await expect(
       service.create(userId, {
         displayName: 'DSCF0001.RAF',
         filmStock: FilmStockId.CLASSIC_CHROME,
         params: { clarity: 0 },
-        originalPublicId: 'nc41-lab/other-user/originals/stolen',
-        originalUrl: 'https://res.cloudinary.com/demo/raw/upload/stolen.raf',
-        originalResourceType: 'raw',
+        originalDriveFileId: '../invalid/path',
+        originalFileName: 'DSCF0001.RAF',
+        originalMimeType: 'image/x-fuji-raf',
         originalSizeBytes: 1000,
       }),
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('throws 413 when upload exceeds user storage quota', async () => {
-    prisma.$transaction.mockImplementation(
-      async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
-    );
-    prisma.user.findUnique.mockResolvedValue({
-      id: userId,
-      storageQuotaBytes: 1_000n,
-      storageUsedBytes: 800n,
-    });
-
+  it('requires explicit confirmation before deleting a photo from Google Drive', async () => {
     await expect(
-      service.create(userId, {
-        displayName: 'DSCF0001.RAF',
-        filmStock: FilmStockId.CLASSIC_NEG,
-        params: { exposure: 0.3 },
-        originalPublicId: `nc41-lab/${userId}/originals/dscf0001`,
-        originalUrl: 'https://res.cloudinary.com/demo/raw/upload/dscf0001.raf',
-        originalResourceType: 'raw',
-        originalSizeBytes: 500,
-      }),
-    ).rejects.toThrow(PayloadTooLargeException);
+      service.remove(userId, photoId, googleAccessToken, false),
+    ).rejects.toThrow(BadRequestException);
   });
 
-  it('deletes old thumbnail on Cloudinary when thumbnail is replaced', async () => {
+  it('deletes old Drive thumbnail when replaced with explicit confirmation', async () => {
     const existing = {
       id: photoId,
       userId,
@@ -117,12 +99,12 @@ describe('PhotosService', () => {
       params: { clarity: 1 },
       activeRecipeId: null,
       source: PhotoSource.IMPORTED,
-      originalPublicId: `nc41-lab/${userId}/originals/street`,
-      originalUrl: 'https://res.cloudinary.com/demo/image/upload/street.jpg',
-      originalResourceType: 'image',
+      originalDriveFileId: '1OriginalDriveFileId12345',
+      originalFileName: 'Street.JPG',
+      originalMimeType: 'image/jpeg',
       originalSizeBytes: 500_000n,
-      thumbnailPublicId: `nc41-lab/${userId}/thumbnails/old_thumb`,
-      thumbnailUrl: 'https://res.cloudinary.com/demo/image/upload/old_thumb.jpg',
+      thumbnailDriveFileId: '1OldThumbDriveFileId12345',
+      thumbnailMimeType: 'image/jpeg',
       thumbnailSizeBytes: 50_000n,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -134,21 +116,23 @@ describe('PhotosService', () => {
     );
     prisma.photoEdit.update.mockResolvedValue({
       ...existing,
-      thumbnailPublicId: `nc41-lab/${userId}/thumbnails/new_thumb`,
-      thumbnailUrl: 'https://res.cloudinary.com/demo/image/upload/new_thumb.jpg',
+      thumbnailDriveFileId: '1NewThumbDriveFileId67890',
     });
 
-    const updated = await service.update(userId, photoId, {
-      thumbnailPublicId: `nc41-lab/${userId}/thumbnails/new_thumb`,
-      thumbnailUrl: 'https://res.cloudinary.com/demo/image/upload/new_thumb.jpg',
-    });
-
-    expect(updated.thumbnailPublicId).toBe(
-      `nc41-lab/${userId}/thumbnails/new_thumb`,
+    const updated = await service.update(
+      userId,
+      photoId,
+      {
+        thumbnailDriveFileId: '1NewThumbDriveFileId67890',
+        confirmReplaceThumbnail: true,
+      },
+      googleAccessToken,
     );
-    expect(mediaService.deleteAsset).toHaveBeenCalledWith(
-      `nc41-lab/${userId}/thumbnails/old_thumb`,
-      'image',
+
+    expect(updated.thumbnailDriveFileId).toBe('1NewThumbDriveFileId67890');
+    expect(mediaService.deleteDriveFile).toHaveBeenCalledWith(
+      '1OldThumbDriveFileId12345',
+      googleAccessToken,
     );
   });
 

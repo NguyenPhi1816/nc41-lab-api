@@ -1,25 +1,14 @@
 import { BadRequestException } from '@nestjs/common';
 
-const SAFE_PUBLIC_ID_REGEX = /^[a-zA-Z0-9/_-]+$/;
+const DRIVE_FILE_ID_REGEX = /^[a-zA-Z0-9_-]{10,128}$/;
 
-export function assertSafeCloudinaryPublicId(
-  publicId: string,
-  userId: string,
-  expectedSubfolder?: 'originals' | 'thumbnails',
+export function assertValidDriveFileId(
+  fileId: string,
+  fieldName = 'driveFileId',
 ): void {
-  const normalized = publicId.trim();
-  const requiredPrefix = expectedSubfolder
-    ? `nc41-lab/${userId}/${expectedSubfolder}/`
-    : `nc41-lab/${userId}/`;
-
-  if (
-    !normalized.startsWith(requiredPrefix) ||
-    normalized.includes('..') ||
-    !SAFE_PUBLIC_ID_REGEX.test(normalized)
-  ) {
-    throw new BadRequestException(
-      `Invalid Cloudinary publicId; expected asset inside ${requiredPrefix}`,
-    );
+  const normalized = fileId.trim();
+  if (!DRIVE_FILE_ID_REGEX.test(normalized)) {
+    throw new BadRequestException(`${fieldName} is not a valid Google Drive file ID`);
   }
 }
 

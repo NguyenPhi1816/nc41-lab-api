@@ -58,15 +58,17 @@ enum PhotoSource {
 }
 
 model User {
-  id                String   @id @default(uuid()) @db.Uuid
-  email             String   @unique
-  passwordHash      String
-  displayName       String
-  avatarUrl         String?
-  storageQuotaBytes BigInt   @default(524288000)
-  storageUsedBytes  BigInt   @default(0)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  id                      String   @id @default(uuid()) @db.Uuid
+  googleId                String   @unique
+  email                   String   @unique
+  displayName             String
+  avatarUrl               String?
+  driveRootFolderId       String?
+  driveOriginalsFolderId  String?
+  driveThumbnailsFolderId String?
+  storageUsedBytes        BigInt   @default(0)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
 
   refreshTokens RefreshToken[]
   customRecipes CustomRecipe[]
@@ -133,12 +135,12 @@ model PhotoEdit {
   params               Json
   activeRecipeId       String?     @db.Uuid
   source               PhotoSource @default(IMPORTED)
-  originalPublicId     String
-  originalUrl          String
-  originalResourceType String
+  originalDriveFileId  String
+  originalFileName     String
+  originalMimeType     String
   originalSizeBytes    BigInt
-  thumbnailPublicId    String?
-  thumbnailUrl         String?
+  thumbnailDriveFileId String?
+  thumbnailMimeType    String?
   thumbnailSizeBytes   BigInt      @default(0)
   createdAt            DateTime    @default(now())
   updatedAt            DateTime    @updatedAt
@@ -147,5 +149,6 @@ model PhotoEdit {
   activeRecipe CustomRecipe? @relation(fields: [activeRecipeId], references: [id], onDelete: SetNull)
 
   @@index([userId, updatedAt])
+  @@index([userId, originalDriveFileId])
   @@map("photo_edits")
 }

@@ -3,9 +3,22 @@ import type { Prisma, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { UserResponseDto } from './dto/user-response.dto';
 
+export interface UpsertGoogleUserInput {
+  googleId: string;
+  email: string;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async findByGoogleId(googleId: string): Promise<User | null> {
+    return this.prisma.user.findUnique({
+      where: { googleId },
+    });
+  }
 
   async findByEmail(email: string): Promise<User | null> {
     return this.prisma.user.findUnique({
@@ -27,11 +40,19 @@ export class UsersService {
     return user;
   }
 
-  async create(data: Prisma.UserCreateInput): Promise<User> {
-    return this.prisma.user.create({
-      data: {
-        ...data,
-        email: data.email.trim().toLowerCase(),
+  async upsertFromGoogle(input: UpsertGoogleUserInput): Promise<User> {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    return this.prisma.user.upsert({
+      where: { googleId: input.googleId },
+      create: {
+        googleId: input.googleId,
+        email: normalizedEmail,
+        displayName: input.displayName,
+        avatarUrl: input.avatarUrl,
+      },
+      update: {
+        email: normalizedEmail,
+        avatarUrl: input.avatarUrl,
       },
     });
   }

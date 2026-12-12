@@ -1,20 +1,22 @@
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import * as bcrypt from 'bcryptjs';
+import { MediaService } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from '../users/users.service';
 import { AuthService } from './auth.service';
 
-describe('AuthService', () => {
+describe('AuthService (Google Sign-In)', () => {
   const userId = '11111111-1111-4111-8111-111111111111';
   const baseUser = {
     id: userId,
-    email: 'test@nc41lab.com',
-    passwordHash: bcrypt.hashSync('Password123!', 4),
-    displayName: 'Test User',
-    avatarUrl: null,
-    storageQuotaBytes: 524_288_000n,
+    googleId: 'google-sub-123456',
+    email: 'test@gmail.com',
+    displayName: 'Test Photographer',
+    avatarUrl: 'https://lh3.googleusercontent.com/avatar',
+    driveRootFolderId: 'drive-root-folder-123',
+    driveOriginalsFolderId: 'drive-originals-123',
+    driveThumbnailsFolderId: 'drive-thumbs-123',
     storageUsedBytes: 0n,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -29,18 +31,19 @@ describe('AuthService', () => {
       update: jest.Mock;
       updateMany: jest.Mock;
     };
-    user: {
-      update: jest.Mock;
-    };
   };
   let usersService: {
-    findByEmail: jest.Mock;
+    upsertFromGoogle: jest.Mock;
     findByIdOrThrow: jest.Mock;
-    create: jest.Mock;
+    update: jest.Mock;
     toResponseDto: jest.Mock;
+  };
+  let mediaService: {
+    ensureUserFolders: jest.Mock;
   };
   let jwtService: JwtService;
   let configService: ConfigService;
+  let fetchSpy: jest.SpyInstance;
 
   beforeEach(() => {
     prisma = {
@@ -53,25 +56,33 @@ describe('AuthService', () => {
         update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
-      user: {
-        update: jest.fn(),
-      },
     };
 
     usersService = {
-      findByEmail: jest.fn(),
-      findByIdOrThrow: jest.fn(),
-      create: jest.fn(),
+      upsertFromGoogle: jest.fn().mockResolvedValue(baseUser),
+      findByIdOrThrow: jest.fn().mockResolvedValue(baseUser),
+      update: jest.fn().mockResolvedValue(baseUser),
       toResponseDto: jest.fn((u: typeof baseUser) => ({
         id: u.id,
+        googleId: u.googleId,
         email: u.email,
         displayName: u.displayName,
         avatarUrl: u.avatarUrl,
-        storageQuotaBytes: Number(u.storageQuotaBytes),
+        driveRootFolderId: u.driveRootFolderId,
+        driveOriginalsFolderId: u.driveOriginalsFolderId,
+        driveThumbnailsFolderId: u.driveThumbnailsFolderId,
         storageUsedBytes: Number(u.storageUsedBytes),
         createdAt: u.createdAt,
         updatedAt: u.updatedAt,
       })),
+    };
+
+    mediaService = {
+      ensureUserFolders: jest.fn().mockResolvedValue({
+        rootFolderId: baseUser.driveRootFolderId,
+        originalsFolderId: baseUser.driveOriginalsFolderId,
+        thumbnailsFolderId: baseUser.driveThumbnailsFolderId,
+      }),
     };
 
     jwtService = new JwtService({});
@@ -82,34 +93,82 @@ describe('AuthService', () => {
         accessExpiresIn: '15m',
         refreshExpiresIn: '30d',
       },
+      google: {
+        oauthClientId: 'test-client-id.apps.googleusercontent.com',
+        driveRootFolderName: 'NC41 Lab',
+        scopes: [
+          'openid',
+          'email',
+          'profile',
+          'https://www.googleapis.com/auth/drive.file',
+        ],
+      },
     });
 
     service = new AuthService(
       prisma as unknown as PrismaService,
       usersService as unknown as UsersService,
+      mediaService as unknown as MediaService,
       jwtService,
       configService,
     );
+
+    fetchSpy = jest.spyOn(globalThis, 'fetch');
   });
 
-  it('rejects duplicate email on register', async () => {
-    usersService.findByEmail.mockResolvedValue(baseUser);
+  afterEach(() => {
+    fetchSpy.mockRestore();
+  });
+
+  it('rejects Google token missing drive.file scope', async () => {
+    fetchSpy.mockResolvedValueOnce({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          aud: 'test-client-id.apps.googleusercontent.com',
+          scope: 'openid email profile',
+        }),
+    } as Response);
 
     await expect(
-      service.register({
-        email: baseUser.email,
-        password: 'Password123!',
-        displayName: 'Duplicate',
+      service.signInWithGoogle({
+        googleAccessToken: 'ya29.valid_google_token_without_drive_scope',
       }),
-    ).rejects.toThrow(ConflictException);
+    ).rejects.toThrow(ForbiddenException);
   });
 
-  it('revokes all active tokens when a revoked refresh token is reused', async () => {
-    usersService.findByEmail.mockResolvedValue(baseUser);
-    const loginResult = await service.login({
-      email: baseUser.email,
-      password: 'Password123!',
+  it('signs in with Google, links Drive folders, and revokes all tokens on refresh reuse', async () => {
+    fetchSpy
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            aud: 'test-client-id.apps.googleusercontent.com',
+            scope:
+              'openid email profile https://www.googleapis.com/auth/drive.file',
+          }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            sub: baseUser.googleId,
+            email: baseUser.email,
+            email_verified: true,
+            name: baseUser.displayName,
+            picture: baseUser.avatarUrl,
+          }),
+      } as Response);
+
+    const authResult = await service.signInWithGoogle({
+      googleAccessToken: 'ya29.valid_google_token_with_drive_scope',
     });
+
+    expect(mediaService.ensureUserFolders).toHaveBeenCalledWith(
+      userId,
+      'ya29.valid_google_token_with_drive_scope',
+    );
+    expect(authResult.user.driveRootFolderId).toBe(baseUser.driveRootFolderId);
 
     const createdArgs = prisma.refreshToken.create.mock.calls[0] as [
       { data: { id: string; tokenHash: string; expiresAt: Date } },
@@ -125,7 +184,7 @@ describe('AuthService', () => {
       user: baseUser,
     });
 
-    await expect(service.refresh(loginResult.refreshToken)).rejects.toThrow(
+    await expect(service.refresh(authResult.refreshToken)).rejects.toThrow(
       UnauthorizedException,
     );
 

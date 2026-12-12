@@ -21,33 +21,11 @@ export class UpdateProfileDto {
 
   @ApiPropertyOptional({
     nullable: true,
-    example: 'https://res.cloudinary.com/demo/image/upload/avatar.jpg',
+    example: 'https://lh3.googleusercontent.com/a/avatar',
   })
   @IsOptional()
   @ValidateIf((_, value: unknown) => value !== null)
   @IsString()
   @MaxLength(2048)
   avatarUrl?: string | null;
-
-  @ApiPropertyOptional({
-    description: 'Required when changing password',
-    minLength: 1,
-    maxLength: 128,
-  })
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
-  @MaxLength(128)
-  currentPassword?: string;
-
-  @ApiPropertyOptional({
-    description: 'New password (minimum 8 characters)',
-    minLength: 8,
-    maxLength: 128,
-  })
-  @IsOptional()
-  @IsString()
-  @MinLength(8)
-  @MaxLength(128)
-  newPassword?: string;
 }

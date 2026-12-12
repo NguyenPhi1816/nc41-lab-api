@@ -2,19 +2,12 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
-  PayloadTooLargeException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { PhotoSource, type Prisma } from '@prisma/client';
 import type { PaginationQueryDto } from '../common/dto/pagination-query.dto';
-import {
-  assertSafeCloudinaryPublicId,
-  assertSafeHttpsUrl,
-} from '../common/utils/url-validation.util';
-import type { CloudinaryResourceType } from '../media/dto/upload-signature.dto';
-import {
-  type CloudinaryAssetRef,
-  MediaService,
-} from '../media/media.service';
+import { assertValidDriveFileId } from '../common/utils/url-validation.util';
+import { MediaService } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreatePhotoDto } from './dto/create-photo.dto';
 import {
@@ -74,21 +67,27 @@ export class PhotosService {
   async create(
     userId: string,
     dto: CreatePhotoDto,
+    googleAccessToken?: string,
   ): Promise<PhotoEditResponseDto> {
-    assertSafeCloudinaryPublicId(dto.originalPublicId, userId, 'originals');
-    assertSafeHttpsUrl(dto.originalUrl, 'originalUrl');
+    assertValidDriveFileId(dto.originalDriveFileId, 'originalDriveFileId');
 
-    const hasThumbId = Boolean(dto.thumbnailPublicId);
-    const hasThumbUrl = Boolean(dto.thumbnailUrl);
-    if (hasThumbId !== hasThumbUrl) {
-      throw new BadRequestException(
-        'thumbnailPublicId and thumbnailUrl must be provided together',
-      );
+    if (dto.thumbnailDriveFileId) {
+      assertValidDriveFileId(dto.thumbnailDriveFileId, 'thumbnailDriveFileId');
     }
 
-    if (dto.thumbnailPublicId && dto.thumbnailUrl) {
-      assertSafeCloudinaryPublicId(dto.thumbnailPublicId, userId, 'thumbnails');
-      assertSafeHttpsUrl(dto.thumbnailUrl, 'thumbnailUrl');
+    if (googleAccessToken) {
+      await this.mediaService.verifyOwnedDriveFile(
+        dto.originalDriveFileId,
+        userId,
+        googleAccessToken,
+      );
+      if (dto.thumbnailDriveFileId) {
+        await this.mediaService.verifyOwnedDriveFile(
+          dto.thumbnailDriveFileId,
+          userId,
+          googleAccessToken,
+        );
+      }
     }
 
     if (dto.activeRecipeId) {
@@ -96,24 +95,12 @@ export class PhotosService {
     }
 
     const originalSize = BigInt(dto.originalSizeBytes);
-    const thumbnailSize = BigInt(dto.thumbnailPublicId ? (dto.thumbnailSizeBytes ?? 0) : 0);
+    const thumbnailSize = BigInt(
+      dto.thumbnailDriveFileId ? (dto.thumbnailSizeBytes ?? 0) : 0,
+    );
     const addedBytes = originalSize + thumbnailSize;
 
     const created = await this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.findUnique({
-        where: { id: userId },
-        select: { id: true, storageQuotaBytes: true, storageUsedBytes: true },
-      });
-      if (!user) {
-        throw new NotFoundException('User not found');
-      }
-
-      if (user.storageUsedBytes + addedBytes > user.storageQuotaBytes) {
-        throw new PayloadTooLargeException(
-          'Storage quota exceeded for this upload',
-        );
-      }
-
       const photo = await tx.photoEdit.create({
         data: {
           userId,
@@ -124,12 +111,14 @@ export class PhotosService {
           params: dto.params as Prisma.InputJsonValue,
           activeRecipeId: dto.activeRecipeId ?? null,
           source: dto.source ?? PhotoSource.IMPORTED,
-          originalPublicId: dto.originalPublicId,
-          originalUrl: dto.originalUrl,
-          originalResourceType: dto.originalResourceType,
+          originalDriveFileId: dto.originalDriveFileId,
+          originalFileName: dto.originalFileName,
+          originalMimeType: dto.originalMimeType,
           originalSizeBytes: originalSize,
-          thumbnailPublicId: dto.thumbnailPublicId ?? null,
-          thumbnailUrl: dto.thumbnailUrl ?? null,
+          thumbnailDriveFileId: dto.thumbnailDriveFileId ?? null,
+          thumbnailMimeType: dto.thumbnailDriveFileId
+            ? (dto.thumbnailMimeType ?? 'image/jpeg')
+            : null,
           thumbnailSizeBytes: thumbnailSize,
         },
       });
@@ -153,6 +142,7 @@ export class PhotosService {
     userId: string,
     id: string,
     dto: UpdatePhotoDto,
+    googleAccessToken?: string,
   ): Promise<PhotoEditResponseDto> {
     const existing = await this.prisma.photoEdit.findFirst({
       where: { id, userId },
@@ -165,41 +155,29 @@ export class PhotosService {
       await this.assertRecipeOwnership(userId, dto.activeRecipeId);
     }
 
-    const thumbnailTouched =
-      dto.thumbnailPublicId !== undefined || dto.thumbnailUrl !== undefined;
-
-    if (thumbnailTouched) {
-      const clearingThumb =
-        dto.thumbnailPublicId === null &&
-        (dto.thumbnailUrl === null || dto.thumbnailUrl === undefined);
-
-      if (!clearingThumb) {
-        if (!dto.thumbnailPublicId || !dto.thumbnailUrl) {
-          throw new BadRequestException(
-            'thumbnailPublicId and thumbnailUrl must both be provided when updating thumbnail',
-          );
-        }
-        assertSafeCloudinaryPublicId(
-          dto.thumbnailPublicId,
-          userId,
-          'thumbnails',
-        );
-        assertSafeHttpsUrl(dto.thumbnailUrl, 'thumbnailUrl');
-      }
-    }
-
-    let nextThumbnailPublicId = existing.thumbnailPublicId;
-    let nextThumbnailUrl = existing.thumbnailUrl;
+    const thumbnailTouched = dto.thumbnailDriveFileId !== undefined;
+    let nextThumbnailDriveFileId = existing.thumbnailDriveFileId;
+    let nextThumbnailMimeType = existing.thumbnailMimeType;
     let nextThumbnailSize = existing.thumbnailSizeBytes;
 
-    if (thumbnailTouched) {
-      if (dto.thumbnailPublicId === null) {
-        nextThumbnailPublicId = null;
-        nextThumbnailUrl = null;
+    if (dto.thumbnailDriveFileId !== undefined) {
+      if (dto.thumbnailDriveFileId === null) {
+        nextThumbnailDriveFileId = null;
+        nextThumbnailMimeType = null;
         nextThumbnailSize = 0n;
       } else {
-        nextThumbnailPublicId = dto.thumbnailPublicId ?? null;
-        nextThumbnailUrl = dto.thumbnailUrl ?? null;
+        const nextThumbId = dto.thumbnailDriveFileId;
+        assertValidDriveFileId(nextThumbId, 'thumbnailDriveFileId');
+        if (googleAccessToken) {
+          await this.mediaService.verifyOwnedDriveFile(
+            nextThumbId,
+            userId,
+            googleAccessToken,
+          );
+        }
+        nextThumbnailDriveFileId = nextThumbId;
+        nextThumbnailMimeType =
+          dto.thumbnailMimeType ?? existing.thumbnailMimeType ?? 'image/jpeg';
         nextThumbnailSize =
           dto.thumbnailSizeBytes !== undefined
             ? BigInt(dto.thumbnailSizeBytes)
@@ -209,30 +187,37 @@ export class PhotosService {
       nextThumbnailSize = BigInt(dto.thumbnailSizeBytes);
     }
 
-    const sizeDelta = nextThumbnailSize - existing.thumbnailSizeBytes;
     const oldThumbnailToDelete =
-      existing.thumbnailPublicId &&
-      existing.thumbnailPublicId !== nextThumbnailPublicId
-        ? existing.thumbnailPublicId
+      existing.thumbnailDriveFileId &&
+      existing.thumbnailDriveFileId !== nextThumbnailDriveFileId
+        ? existing.thumbnailDriveFileId
         : null;
+
+    if (oldThumbnailToDelete) {
+      if (dto.confirmReplaceThumbnail !== true) {
+        throw new BadRequestException(
+          'Explicit user confirmation (confirmReplaceThumbnail: true) is required before deleting the previous thumbnail from Google Drive',
+        );
+      }
+      if (!googleAccessToken) {
+        throw new UnauthorizedException(
+          'X-Google-Access-Token header is required to delete the replaced thumbnail from Google Drive',
+        );
+      }
+    }
+
+    const sizeDelta = nextThumbnailSize - existing.thumbnailSizeBytes;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (sizeDelta !== 0n) {
         const user = await tx.user.findUnique({
           where: { id: userId },
-          select: { storageQuotaBytes: true, storageUsedBytes: true },
+          select: { storageUsedBytes: true },
         });
         if (!user) {
           throw new NotFoundException('User not found');
         }
-
         const nextUsed = user.storageUsedBytes + sizeDelta;
-        if (sizeDelta > 0n && nextUsed > user.storageQuotaBytes) {
-          throw new PayloadTooLargeException(
-            'Storage quota exceeded when updating thumbnail',
-          );
-        }
-
         await tx.user.update({
           where: { id: userId },
           data: {
@@ -250,8 +235,8 @@ export class PhotosService {
       if (dto.activeRecipeId !== undefined)
         updateData.activeRecipeId = dto.activeRecipeId;
       if (thumbnailTouched || dto.thumbnailSizeBytes !== undefined) {
-        updateData.thumbnailPublicId = nextThumbnailPublicId;
-        updateData.thumbnailUrl = nextThumbnailUrl;
+        updateData.thumbnailDriveFileId = nextThumbnailDriveFileId;
+        updateData.thumbnailMimeType = nextThumbnailMimeType;
         updateData.thumbnailSizeBytes = nextThumbnailSize;
       }
 
@@ -261,8 +246,11 @@ export class PhotosService {
       });
     });
 
-    if (oldThumbnailToDelete) {
-      await this.mediaService.deleteAsset(oldThumbnailToDelete, 'image');
+    if (oldThumbnailToDelete && googleAccessToken) {
+      await this.mediaService.deleteDriveFile(
+        oldThumbnailToDelete,
+        googleAccessToken,
+      );
     }
 
     return PhotoEditResponseDto.fromEntity(updated);
@@ -271,7 +259,15 @@ export class PhotosService {
   async remove(
     userId: string,
     id: string,
+    googleAccessToken: string,
+    confirmed: boolean,
   ): Promise<{ deleted: true; id: string }> {
+    if (!confirmed) {
+      throw new BadRequestException(
+        'Explicit user confirmation (?confirm=true) is required before deleting files from Google Drive',
+      );
+    }
+
     const deletedPhoto = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.photoEdit.findFirst({
         where: { id, userId },
@@ -304,31 +300,32 @@ export class PhotosService {
       return existing;
     });
 
-    const assetsToDelete: CloudinaryAssetRef[] = [
-      {
-        publicId: deletedPhoto.originalPublicId,
-        resourceType: this.toResourceType(deletedPhoto.originalResourceType),
-      },
-    ];
-    if (deletedPhoto.thumbnailPublicId) {
-      assetsToDelete.push({
-        publicId: deletedPhoto.thumbnailPublicId,
-        resourceType: 'image',
-      });
+    const filesToDelete = [deletedPhoto.originalDriveFileId];
+    if (deletedPhoto.thumbnailDriveFileId) {
+      filesToDelete.push(deletedPhoto.thumbnailDriveFileId);
     }
 
-    await this.mediaService.deleteAssets(assetsToDelete);
+    await this.mediaService.deleteDriveFiles(filesToDelete, googleAccessToken);
     return { deleted: true, id: deletedPhoto.id };
   }
 
-  async removeAll(userId: string): Promise<{ deletedCount: number }> {
+  async removeAll(
+    userId: string,
+    googleAccessToken: string,
+    confirmed: boolean,
+  ): Promise<{ deletedCount: number }> {
+    if (!confirmed) {
+      throw new BadRequestException(
+        'Explicit user confirmation (?confirm=true) is required before deleting all files from Google Drive',
+      );
+    }
+
     const photos = await this.prisma.$transaction(async (tx) => {
       const existingPhotos = await tx.photoEdit.findMany({
         where: { userId },
         select: {
-          originalPublicId: true,
-          originalResourceType: true,
-          thumbnailPublicId: true,
+          originalDriveFileId: true,
+          thumbnailDriveFileId: true,
         },
       });
 
@@ -346,21 +343,15 @@ export class PhotosService {
       return existingPhotos;
     });
 
-    const assetsToDelete: CloudinaryAssetRef[] = [];
+    const filesToDelete: string[] = [];
     for (const photo of photos) {
-      assetsToDelete.push({
-        publicId: photo.originalPublicId,
-        resourceType: this.toResourceType(photo.originalResourceType),
-      });
-      if (photo.thumbnailPublicId) {
-        assetsToDelete.push({
-          publicId: photo.thumbnailPublicId,
-          resourceType: 'image',
-        });
+      filesToDelete.push(photo.originalDriveFileId);
+      if (photo.thumbnailDriveFileId) {
+        filesToDelete.push(photo.thumbnailDriveFileId);
       }
     }
 
-    await this.mediaService.deleteAssets(assetsToDelete);
+    await this.mediaService.deleteDriveFiles(filesToDelete, googleAccessToken);
     return { deletedCount: photos.length };
   }
 
@@ -377,9 +368,5 @@ export class PhotosService {
         'activeRecipeId does not reference a valid recipe owned by the user',
       );
     }
-  }
-
-  private toResourceType(rawType: string): CloudinaryResourceType {
-    return rawType === 'raw' ? 'raw' : 'image';
   }
 }

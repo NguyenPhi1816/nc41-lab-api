@@ -14,7 +14,6 @@ import {
 import { ConfigService } from '@nestjs/config';
 import {
   ApiBearerAuth,
-  ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -24,16 +23,19 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
 import { UserResponseDto } from '../users/dto/user-response.dto';
-import { AuthService, type AuthTokensResponse } from './auth.service';
-import { LoginDto } from './dto/login.dto';
+import {
+  AuthService,
+  type AuthTokensResponse,
+  type GoogleClientConfigResponse,
+} from './auth.service';
+import { GoogleAuthDto } from './dto/google-auth.dto';
 import { LogoutDto } from './dto/logout.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
-import { RegisterDto } from './dto/register.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 
 const REFRESH_COOKIE_NAME = 'nc41_refresh_token';
 
-@ApiTags('Auth')
+@ApiTags('Auth (Google Sign-In)')
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -41,34 +43,34 @@ export class AuthController {
     private readonly configService: ConfigService,
   ) {}
 
-  @Post('register')
-  @ApiOperation({ summary: 'Register a new NC41 Lab account' })
-  @ApiCreatedResponse({ description: 'Account created and tokens issued' })
-  async register(
-    @Body() dto: RegisterDto,
+  @Get('google/config')
+  @ApiOperation({
+    summary:
+      'Get public Google OAuth Client ID and required scopes for client-side Sign in with Google',
+  })
+  @ApiOkResponse({
+    description: 'Public Google sign-in configuration',
+  })
+  getGoogleConfig(): GoogleClientConfigResponse {
+    return this.authService.getGoogleClientConfig();
+  }
+
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Register or sign in exclusively with Google and automatically link NC41 Lab Drive folders',
+  })
+  @ApiOkResponse({ description: 'Authenticated and NC41 Lab tokens issued' })
+  async signInWithGoogle(
+    @Body() dto: GoogleAuthDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthTokensResponse> {
-    const result = await this.authService.register(
+    const result = await this.authService.signInWithGoogle(
       dto,
       req.headers['user-agent'],
     );
-    if (dto.useCookie) {
-      this.setRefreshCookie(res, result.refreshToken);
-    }
-    return result;
-  }
-
-  @Post('login')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Log in with email and password' })
-  @ApiOkResponse({ description: 'Authenticated and tokens issued' })
-  async login(
-    @Body() dto: LoginDto,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthTokensResponse> {
-    const result = await this.authService.login(dto, req.headers['user-agent']);
     if (dto.useCookie) {
       this.setRefreshCookie(res, result.refreshToken);
     }
@@ -131,19 +133,18 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('access-token')
   @ApiOperation({
-    summary: 'Get authenticated user profile and storage usage',
+    summary:
+      'Get authenticated user profile, linked Google Drive folders, and NC41 Lab storage usage',
   })
   @ApiOkResponse({ type: UserResponseDto })
-  async getMe(
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<UserResponseDto> {
+  async getMe(@CurrentUser() user: AuthenticatedUser): Promise<UserResponseDto> {
     return this.authService.getMe(user.id);
   }
 
   @Patch('me')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('access-token')
-  @ApiOperation({ summary: 'Update displayName, avatarUrl, or password' })
+  @ApiOperation({ summary: 'Update displayName or avatarUrl' })
   @ApiOkResponse({ type: UserResponseDto })
   async updateMe(
     @CurrentUser() user: AuthenticatedUser,
@@ -167,11 +168,7 @@ export class AuthController {
   }
 
   private setRefreshCookie(res: Response, refreshToken: string): void {
-    res.cookie(
-      REFRESH_COOKIE_NAME,
-      refreshToken,
-      this.getRefreshCookieOptions(),
-    );
+    res.cookie(REFRESH_COOKIE_NAME, refreshToken, this.getRefreshCookieOptions());
   }
 
   private clearRefreshCookie(res: Response): void {

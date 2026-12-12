@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { FilmStockId } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsEnum,
   IsInt,
   IsOptional,
@@ -45,30 +46,34 @@ export class UpdatePhotoDto {
 
   @ApiPropertyOptional({
     nullable: true,
-    example: 'nc41-lab/<userId>/thumbnails/dscf1024_thumb_v2',
+    example: '1ZyXwVuTsRqPoNmLkJiHgFeDcBa987654',
   })
   @IsOptional()
   @ValidateIf((_, value: unknown) => value !== null)
   @IsString()
-  @MinLength(1)
-  @MaxLength(512)
-  thumbnailPublicId?: string | null;
+  @MinLength(10)
+  @MaxLength(128)
+  thumbnailDriveFileId?: string | null;
 
-  @ApiPropertyOptional({
-    nullable: true,
-    example:
-      'https://res.cloudinary.com/demo/image/upload/v1/nc41-lab/user/thumbnails/dscf1024_thumb_v2.jpg',
-  })
+  @ApiPropertyOptional({ nullable: true, example: 'image/jpeg' })
   @IsOptional()
   @ValidateIf((_, value: unknown) => value !== null)
   @IsString()
   @MinLength(1)
-  @MaxLength(2048)
-  thumbnailUrl?: string | null;
+  @MaxLength(128)
+  thumbnailMimeType?: string | null;
 
   @ApiPropertyOptional({ example: 152400, minimum: 0 })
   @IsOptional()
   @IsInt()
   @Min(0)
   thumbnailSizeBytes?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Must be true after explicit user confirmation when replacing or removing an existing Google Drive thumbnail',
+  })
+  @IsOptional()
+  @IsBoolean()
+  confirmReplaceThumbnail?: boolean;
 }

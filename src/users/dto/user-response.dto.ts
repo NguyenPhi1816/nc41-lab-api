@@ -5,19 +5,31 @@ export class UserResponseDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
-  @ApiProperty({ example: 'photographer@nc41lab.com' })
+  @ApiProperty({ example: '10769150350006150715113082367' })
+  googleId!: string;
+
+  @ApiProperty({ example: 'photographer@gmail.com' })
   email!: string;
 
   @ApiProperty({ example: 'Minh Nguyen' })
   displayName!: string;
 
-  @ApiPropertyOptional({ nullable: true, example: null })
+  @ApiPropertyOptional({ nullable: true, example: 'https://lh3.googleusercontent.com/...' })
   avatarUrl!: string | null;
 
-  @ApiProperty({ example: 524288000 })
-  storageQuotaBytes!: number;
+  @ApiPropertyOptional({ nullable: true })
+  driveRootFolderId!: string | null;
 
-  @ApiProperty({ example: 0 })
+  @ApiPropertyOptional({ nullable: true })
+  driveOriginalsFolderId!: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  driveThumbnailsFolderId!: string | null;
+
+  @ApiProperty({
+    example: 0,
+    description: 'Total bytes stored by NC41 Lab in the user Google Drive',
+  })
   storageUsedBytes!: number;
 
   @ApiProperty()
@@ -29,10 +41,13 @@ export class UserResponseDto {
   static fromEntity(user: User): UserResponseDto {
     const dto = new UserResponseDto();
     dto.id = user.id;
+    dto.googleId = user.googleId;
     dto.email = user.email;
     dto.displayName = user.displayName;
     dto.avatarUrl = user.avatarUrl;
-    dto.storageQuotaBytes = Number(user.storageQuotaBytes);
+    dto.driveRootFolderId = user.driveRootFolderId;
+    dto.driveOriginalsFolderId = user.driveOriginalsFolderId;
+    dto.driveThumbnailsFolderId = user.driveThumbnailsFolderId;
     dto.storageUsedBytes = Number(user.storageUsedBytes);
     dto.createdAt = user.createdAt;
     dto.updatedAt = user.updatedAt;

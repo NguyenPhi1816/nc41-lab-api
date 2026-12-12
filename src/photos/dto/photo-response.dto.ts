@@ -30,25 +30,34 @@ export class PhotoEditResponseDto {
   source!: PhotoSource;
 
   @ApiProperty()
-  originalPublicId!: string;
+  originalDriveFileId!: string;
 
   @ApiProperty()
-  originalUrl!: string;
+  originalFileName!: string;
 
-  @ApiProperty({ enum: ['image', 'raw'] })
-  originalResourceType!: string;
+  @ApiProperty()
+  originalMimeType!: string;
 
   @ApiProperty()
   originalSizeBytes!: number;
 
-  @ApiPropertyOptional({ nullable: true })
-  thumbnailPublicId!: string | null;
+  @ApiProperty({ example: '/api/v1/media/drive/files/1AbCdEf...' })
+  originalContentPath!: string;
 
   @ApiPropertyOptional({ nullable: true })
-  thumbnailUrl!: string | null;
+  thumbnailDriveFileId!: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  thumbnailMimeType!: string | null;
 
   @ApiProperty()
   thumbnailSizeBytes!: number;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    example: '/api/v1/media/drive/files/1ZyXwVu...',
+  })
+  thumbnailContentPath!: string | null;
 
   @ApiProperty()
   createdAt!: Date;
@@ -67,13 +76,17 @@ export class PhotoEditResponseDto {
     dto.params = entity.params;
     dto.activeRecipeId = entity.activeRecipeId;
     dto.source = entity.source;
-    dto.originalPublicId = entity.originalPublicId;
-    dto.originalUrl = entity.originalUrl;
-    dto.originalResourceType = entity.originalResourceType;
+    dto.originalDriveFileId = entity.originalDriveFileId;
+    dto.originalFileName = entity.originalFileName;
+    dto.originalMimeType = entity.originalMimeType;
     dto.originalSizeBytes = Number(entity.originalSizeBytes);
-    dto.thumbnailPublicId = entity.thumbnailPublicId;
-    dto.thumbnailUrl = entity.thumbnailUrl;
+    dto.originalContentPath = `/api/v1/media/drive/files/${entity.originalDriveFileId}`;
+    dto.thumbnailDriveFileId = entity.thumbnailDriveFileId;
+    dto.thumbnailMimeType = entity.thumbnailMimeType;
     dto.thumbnailSizeBytes = Number(entity.thumbnailSizeBytes);
+    dto.thumbnailContentPath = entity.thumbnailDriveFileId
+      ? `/api/v1/media/drive/files/${entity.thumbnailDriveFileId}`
+      : null;
     dto.createdAt = entity.createdAt;
     dto.updatedAt = entity.updatedAt;
     return dto;

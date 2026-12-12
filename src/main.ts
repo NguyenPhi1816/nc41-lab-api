@@ -35,7 +35,7 @@ async function bootstrap(): Promise<void> {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Google-Access-Token'],
   });
 
   app.setGlobalPrefix('api/v1', {
@@ -55,7 +55,7 @@ async function bootstrap(): Promise<void> {
   const swaggerConfig = new DocumentBuilder()
     .setTitle('NC41 Lab API')
     .setDescription(
-      'REST API for the NC41 Lab film simulation photo editor (NestJS + Prisma + Neon PostgreSQL + Cloudinary)',
+      'REST API for the NC41 Lab film simulation photo editor (NestJS + Prisma + Neon PostgreSQL + Google Sign-In + Google Drive)',
     )
     .setVersion('1.0')
     .addBearerAuth(

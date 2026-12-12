@@ -36,6 +36,19 @@ describe('NC41 Lab API (e2e)', () => {
       });
   });
 
+  it('/api/v1/auth/google/config (GET) exposes Google OAuth scopes including drive.file', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/auth/google/config')
+      .expect(200)
+      .expect((res) => {
+        const body = res.body as { scopes: string[]; driveRootFolderName: string };
+        expect(body.scopes).toContain(
+          'https://www.googleapis.com/auth/drive.file',
+        );
+        expect(body.driveRootFolderName).toBe('NC41 Lab');
+      });
+  });
+
   it('/api/v1/recipes (GET) requires JWT authentication', () => {
     return request(app.getHttpServer()).get('/api/v1/recipes').expect(401);
   });
