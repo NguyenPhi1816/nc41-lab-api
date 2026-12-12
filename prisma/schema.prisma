@@ -1,0 +1,151 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum FilmStockId {
+  PROVIA
+  VELVIA
+  ASTIA
+  CLASSIC_CHROME
+  CLASSIC_NEG
+  NOSTALGIC_NEG
+  REALA_ACE
+  ETERNA
+  PRO_NEG_HI
+  PRO_NEG_STD
+  BLEACH_BYPASS
+}
+
+enum DynamicRangeMode {
+  DR100
+  DR200
+  DR400
+}
+
+enum EffectStrength {
+  OFF
+  WEAK
+  STRONG
+}
+
+enum GrainMode {
+  OFF
+  WEAK
+  STRONG
+}
+
+enum GrainSizeMode {
+  SMALL
+  LARGE
+}
+
+enum WhiteBalanceMode {
+  AUTO
+  WHITE_PRIORITY
+  AMBIANCE_PRIORITY
+  KELVIN
+}
+
+enum PhotoSource {
+  CAMERA
+  IMPORTED
+}
+
+model User {
+  id                String   @id @default(uuid()) @db.Uuid
+  email             String   @unique
+  passwordHash      String
+  displayName       String
+  avatarUrl         String?
+  storageQuotaBytes BigInt   @default(524288000)
+  storageUsedBytes  BigInt   @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  refreshTokens RefreshToken[]
+  customRecipes CustomRecipe[]
+  photoEdits    PhotoEdit[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String
+  expiresAt DateTime
+  revokedAt DateTime?
+  userAgent String?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@map("refresh_tokens")
+}
+
+model CustomRecipe {
+  id                String           @id @default(uuid()) @db.Uuid
+  userId            String           @db.Uuid
+  name              String
+  filmStock         FilmStockId
+  includeExposure   Boolean          @default(false)
+  exposureEv        Float            @default(0)
+  dynamicRange      DynamicRangeMode @default(DR100)
+  highlightTone     Float            @default(0)
+  shadowTone        Float            @default(0)
+  color             Float            @default(0)
+  colorChromeEffect EffectStrength   @default(OFF)
+  colorChromeBlue   EffectStrength   @default(OFF)
+  wbMode            WhiteBalanceMode @default(AUTO)
+  wbKelvin          Int              @default(5500)
+  wbShiftRed        Int              @default(0)
+  wbShiftBlue       Int              @default(0)
+  clarity           Float            @default(0)
+  sharpness         Float            @default(0)
+  noiseReduction    Float            @default(0)
+  grain             GrainMode        @default(OFF)
+  grainSize         GrainSizeMode    @default(SMALL)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  photoEdits PhotoEdit[]
+
+  @@index([userId, createdAt])
+  @@map("custom_recipes")
+}
+
+model PhotoEdit {
+  id                   String      @id @default(uuid()) @db.Uuid
+  userId               String      @db.Uuid
+  displayName          String
+  exifSummary          String      @default("")
+  megapixelsText       String      @default("")
+  filmStock            FilmStockId
+  params               Json
+  activeRecipeId       String?     @db.Uuid
+  source               PhotoSource @default(IMPORTED)
+  originalPublicId     String
+  originalUrl          String
+  originalResourceType String
+  originalSizeBytes    BigInt
+  thumbnailPublicId    String?
+  thumbnailUrl         String?
+  thumbnailSizeBytes   BigInt      @default(0)
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeRecipe CustomRecipe? @relation(fields: [activeRecipeId], references: [id], onDelete: SetNull)
+
+  @@index([userId, updatedAt])
+  @@map("photo_edits")
+}

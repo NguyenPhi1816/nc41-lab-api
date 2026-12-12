@@ -1,0 +1,145 @@
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsBoolean,
+  IsNumber,
+  IsOptional,
+  registerDecorator,
+  type ValidationArguments,
+  type ValidationOptions,
+} from 'class-validator';
+
+function isSafeParamPrimitiveOrObject(value: unknown, depth = 0): boolean {
+  if (depth > 2) {
+    return false;
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value);
+  }
+  if (typeof value === 'string') {
+    return value.length <= 128;
+  }
+  if (typeof value === 'boolean') {
+    return true;
+  }
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.length > 20) {
+      return false;
+    }
+    return entries.every(
+      ([key, val]) =>
+        key !== '__proto__' &&
+        key !== 'constructor' &&
+        key !== 'prototype' &&
+        key.length <= 64 &&
+        isSafeParamPrimitiveOrObject(val, depth + 1),
+    );
+  }
+  return false;
+}
+
+function IsFilmParamValue(validationOptions?: ValidationOptions) {
+  return (object: object, propertyName: string): void => {
+    registerDecorator({
+      name: 'isFilmParamValue',
+      target: object.constructor,
+      propertyName,
+      options: validationOptions,
+      validator: {
+        validate(value: unknown): boolean {
+          return isSafeParamPrimitiveOrObject(value);
+        },
+        defaultMessage(args: ValidationArguments): string {
+          return `${args.property} must be a valid film parameter value`;
+        },
+      },
+    });
+  };
+}
+
+export class FilmParamsDto {
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsFilmParamValue()
+  exposure?: number | Record<string, unknown>;
+
+  @ApiPropertyOptional({ example: { highlight: 0, shadow: 0 } })
+  @IsOptional()
+  @IsFilmParamValue()
+  tone?: number | Record<string, unknown>;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsFilmParamValue()
+  color?: number | Record<string, unknown>;
+
+  @ApiPropertyOptional({ example: { mode: 'AUTO', kelvin: 5500, shiftRed: 2, shiftBlue: -3 } })
+  @IsOptional()
+  @IsFilmParamValue()
+  wb?: string | number | Record<string, unknown>;
+
+  @ApiPropertyOptional({ example: 1.0 })
+  @IsOptional()
+  @IsNumber()
+  wbWhiteR?: number;
+
+  @ApiPropertyOptional({ example: 1.0 })
+  @IsOptional()
+  @IsNumber()
+  wbWhiteG?: number;
+
+  @ApiPropertyOptional({ example: 1.0 })
+  @IsOptional()
+  @IsNumber()
+  wbWhiteB?: number;
+
+  @ApiPropertyOptional({ example: 1.0 })
+  @IsOptional()
+  @IsNumber()
+  wbAmbR?: number;
+
+  @ApiPropertyOptional({ example: 1.0 })
+  @IsOptional()
+  @IsNumber()
+  wbAmbG?: number;
+
+  @ApiPropertyOptional({ example: 1.0 })
+  @IsOptional()
+  @IsNumber()
+  wbAmbB?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  clarity?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  sharpness?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  noiseReduction?: number;
+
+  @ApiPropertyOptional({ example: 'WEAK' })
+  @IsOptional()
+  @IsFilmParamValue()
+  grain?: string | number;
+
+  @ApiPropertyOptional({ example: 'SMALL' })
+  @IsOptional()
+  @IsFilmParamValue()
+  grainSize?: string | number;
+
+  @ApiPropertyOptional({ example: 1.0 })
+  @IsOptional()
+  @IsNumber()
+  lutStrength?: number;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  lutExpectsSrgb?: boolean;
+}

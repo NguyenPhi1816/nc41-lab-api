@@ -15,8 +15,13 @@ describe('AppController', () => {
   });
 
   describe('root', () => {
-    it('should return "Hello World!"', () => {
-      expect(appController.getHello()).toBe('Hello World!');
+    it('should return NC41 Lab API info', () => {
+      expect(appController.getInfo()).toEqual({
+        service: 'NC41 Lab API',
+        version: '1.0.0',
+        docs: '/api/docs',
+        health: '/api/v1/health',
+      });
     });
   });
 });
