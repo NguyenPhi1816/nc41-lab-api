@@ -1,5 +1,7 @@
+import { Logger } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import firebaseAppletConfig from '../../../firebase-applet-config.json';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 export const GOOGLE_OAUTH_SCOPES = [
   'openid',
@@ -30,10 +32,28 @@ export interface AppConfig {
 let ephemeralAccessSecret: string | null = null;
 let ephemeralRefreshSecret: string | null = null;
 
+function readFallbackOAuthClientId(): string {
+  try {
+    const configPath = join(process.cwd(), 'firebase-applet-config.json');
+    if (!existsSync(configPath)) {
+      return '';
+    }
+    const parsed = JSON.parse(readFileSync(configPath, 'utf8')) as {
+      oAuthClientId?: unknown;
+    };
+    return typeof parsed.oAuthClientId === 'string'
+      ? parsed.oAuthClientId.trim()
+      : '';
+  } catch {
+    return '';
+  }
+}
+
+const configLogger = new Logger('AppConfig');
+
 function resolveJwtSecret(
   envValue: string | undefined,
   envName: string,
-  nodeEnv: string,
   cache: 'access' | 'refresh',
 ): string {
   const trimmed = envValue?.trim();
@@ -41,15 +61,22 @@ function resolveJwtSecret(
     return trimmed;
   }
 
-  if (nodeEnv === 'production') {
-    throw new Error(`Missing required environment variable: ${envName}`);
-  }
-
   if (cache === 'access') {
-    ephemeralAccessSecret ??= randomBytes(32).toString('hex');
+    if (!ephemeralAccessSecret) {
+      ephemeralAccessSecret = randomBytes(32).toString('hex');
+      configLogger.warn(
+        `${envName} is not set; using an ephemeral in-memory secret. Configure ${envName} in environment secrets for persistent sessions across restarts.`,
+      );
+    }
     return ephemeralAccessSecret;
   }
-  ephemeralRefreshSecret ??= randomBytes(32).toString('hex');
+
+  if (!ephemeralRefreshSecret) {
+    ephemeralRefreshSecret = randomBytes(32).toString('hex');
+    configLogger.warn(
+      `${envName} is not set; using an ephemeral in-memory secret. Configure ${envName} in environment secrets for persistent sessions across restarts.`,
+    );
+  }
   return ephemeralRefreshSecret;
 }
 
@@ -64,9 +91,7 @@ export default (): AppConfig => {
     : ['http://localhost:5173', 'http://localhost:3000'];
 
   const oauthClientId =
-    process.env.GOOGLE_OAUTH_CLIENT_ID?.trim() ||
-    firebaseAppletConfig.oAuthClientId ||
-    '';
+    process.env.GOOGLE_OAUTH_CLIENT_ID?.trim() || readFallbackOAuthClientId();
 
   return {
     port: Number.parseInt(process.env.PORT ?? '3000', 10) || 3000,
@@ -75,13 +100,11 @@ export default (): AppConfig => {
       accessSecret: resolveJwtSecret(
         process.env.JWT_ACCESS_SECRET,
         'JWT_ACCESS_SECRET',
-        nodeEnv,
         'access',
       ),
       refreshSecret: resolveJwtSecret(
         process.env.JWT_REFRESH_SECRET,
         'JWT_REFRESH_SECRET',
-        nodeEnv,
         'refresh',
       ),
       accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN?.trim() || '15m',

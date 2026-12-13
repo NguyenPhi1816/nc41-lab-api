@@ -79,7 +79,7 @@ async function bootstrap(): Promise<void> {
   app.enableShutdownHooks();
 
   const port = configService.get<number>('port') ?? 3000;
-  await app.listen(port);
+  await app.listen(port, '0.0.0.0');
 
   const logger = new Logger('Bootstrap');
   logger.log(`NC41 Lab API listening on port ${port}`);

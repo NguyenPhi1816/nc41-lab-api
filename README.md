@@ -30,11 +30,11 @@ Tạo 2 chuỗi ngẫu nhiên khác nhau cho `JWT_ACCESS_SECRET` và `JWT_REFRES
 
 ```bash
 npm install
-npx prisma generate
-npx prisma migrate dev --name init_google_drive
+npm run prisma:generate
+npm run prisma:migrate -- --name init_google_drive
 ```
 
-> Khi deploy production, chạy `npx prisma migrate deploy`.
+> Lưu ý: Luôn chạy `npm install` trước để dùng đúng **Prisma 6** đã khai báo trong `package.json` (tránh `npx` tự tải Prisma 7). Khi deploy production, chạy `npm run prisma:migrate:deploy`.
 
 ## 4. Chạy server local
 
