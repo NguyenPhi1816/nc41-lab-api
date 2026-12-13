@@ -7,9 +7,6 @@ coverage
 .env.*
 !.env.example
 *.log
-test
 README.md
-.prettierrc
-eslint.config.mjs
 public
 favicon.ico

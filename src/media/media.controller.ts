@@ -96,7 +96,7 @@ export class MediaController {
   @Get('drive/files/:fileId')
   @ApiOperation({
     summary:
-      'Download/stream a private NC41 Lab photo or thumbnail owned by the user from Google Drive',
+      'Stream a private NC41 Lab photo or thumbnail owned by the user from Google Drive',
   })
   async downloadFile(
     @CurrentUser() user: AuthenticatedUser,
@@ -116,6 +116,21 @@ export class MediaController {
       `inline; filename="${file.fileName.replace(/"/g, '')}"`,
     );
     res.setHeader('Cache-Control', 'private, max-age=3600');
-    res.send(file.buffer);
+    if (file.contentLength) {
+      res.setHeader('Content-Length', file.contentLength);
+    }
+
+    file.stream.on('error', () => {
+      if (!res.headersSent) {
+        res.status(502).json({
+          statusCode: 502,
+          message: 'Error streaming file from Google Drive',
+        });
+      } else {
+        res.end();
+      }
+    });
+
+    file.stream.pipe(res);
   }
 }

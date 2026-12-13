@@ -8,6 +8,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Readable } from 'node:stream';
+import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { assertValidDriveFileId } from '../common/utils/url-validation.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from '../users/users.service';
@@ -257,7 +259,12 @@ export class MediaService {
     userId: string,
     fileId: string,
     googleAccessToken: string,
-  ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> {
+  ): Promise<{
+    stream: Readable;
+    mimeType: string;
+    fileName: string;
+    contentLength?: string;
+  }> {
     assertValidDriveFileId(fileId);
 
     const photo = await this.prisma.photoEdit.findFirst({
@@ -279,7 +286,15 @@ export class MediaService {
 
     const url = `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?alt=media`;
     const res = await this.driveFetch(url, googleAccessToken);
-    const arrayBuffer = await res.arrayBuffer();
+    if (!res.body) {
+      throw new BadGatewayException(
+        'Google Drive returned an empty file stream',
+      );
+    }
+
+    const stream = Readable.fromWeb(
+      res.body as unknown as NodeWebReadableStream<Uint8Array>,
+    );
 
     const isOriginal = photo.originalDriveFileId === fileId;
     const mimeType =
@@ -291,10 +306,13 @@ export class MediaService {
       ? photo.originalFileName
       : `thumb_${photo.originalFileName}`;
 
+    const contentLength = res.headers.get('content-length') ?? undefined;
+
     return {
-      buffer: Buffer.from(arrayBuffer),
+      stream,
       mimeType,
       fileName,
+      contentLength,
     };
   }
 
