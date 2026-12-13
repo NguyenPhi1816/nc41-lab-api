@@ -30,6 +30,7 @@ npm run start:dev
 
 Dự án đã cấu hình sẵn **`render.yaml`** (Blueprint) và **`Dockerfile`** tối ưu cho gói **Render Free (512MB RAM, Singapore)**:
 - Giai đoạn build Docker tự động chạy **`prisma:generate` → `lint` → `test` → `test:e2e` → `build`** trước khi tạo image chạy production (nếu có lỗi lint/test, Render tự hủy deploy và giữ nguyên bản cũ đang chạy).
+- Khi container khởi động trên Render, Docker tự động chạy **`prisma db push --skip-generate`** để đồng bộ schema mới lên Neon DB (tự chặn thao tác có nguy cơ mất dữ liệu) trước khi bật server.
 - Luồng tải ảnh RAW từ Google Drive (`GET /api/v1/media/drive/files/:fileId`) sử dụng streaming trực tiếp để tiết kiệm RAM.
 - Health check trỏ về `/` để không đánh thức Neon DB liên tục khi app nhàn rỗi.
 

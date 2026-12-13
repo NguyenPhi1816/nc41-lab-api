@@ -36,4 +36,4 @@ COPY --from=builder --chown=node:node /app/dist ./dist
 USER node
 EXPOSE 10000
 
-CMD ["node", "dist/main"]
+CMD ["sh", "-c", "./node_modules/.bin/prisma db push --skip-generate && exec node dist/main"]
