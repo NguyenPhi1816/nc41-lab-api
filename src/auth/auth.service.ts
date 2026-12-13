@@ -29,6 +29,7 @@ export interface AuthTokensResponse {
 
 export interface GoogleClientConfigResponse {
   clientId: string;
+  pickerAppId: string;
   scopes: readonly string[];
   driveRootFolderName: string;
 }
@@ -73,6 +74,7 @@ export class AuthService {
   getGoogleClientConfig(): GoogleClientConfigResponse {
     return {
       clientId: this.configService.get<string>('google.oauthClientId') ?? '',
+      pickerAppId: this.configService.get<string>('google.pickerAppId') ?? '',
       scopes: this.configService.get<readonly string[]>('google.scopes') ?? [
         'openid',
         'email',

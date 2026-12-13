@@ -26,6 +26,10 @@ import {
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
 import {
+  ImportDriveFileDto,
+  ImportDriveFileResponseDto,
+} from './dto/import-drive-file.dto';
+import {
   DriveFoldersResponseDto,
   DriveQuotaResponseDto,
   UploadSessionDto,
@@ -39,7 +43,7 @@ import { MediaService } from './media.service';
   name: GOOGLE_ACCESS_TOKEN_HEADER,
   required: true,
   description:
-    'Google OAuth access token with drive.file scope obtained client-side via Sign in with Google',
+    'Google OAuth access token with drive.file scope (also grants per-file access to photos selected via Google Picker with pickerAppId)',
 })
 @UseGuards(JwtAuthGuard)
 @Controller('media')
@@ -91,6 +95,21 @@ export class MediaController {
       dto,
       req.headers.origin,
     );
+  }
+
+  @Post('drive/import')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Copy an existing image or RAW file selected via Google Picker into NC41 Lab/originals on the user Google Drive',
+  })
+  @ApiOkResponse({ type: ImportDriveFileResponseDto })
+  async importDriveFile(
+    @CurrentUser() user: AuthenticatedUser,
+    @GoogleAccessToken() googleAccessToken: string,
+    @Body() dto: ImportDriveFileDto,
+  ): Promise<ImportDriveFileResponseDto> {
+    return this.mediaService.importDriveFile(user.id, googleAccessToken, dto);
   }
 
   @Get('drive/files/:fileId')

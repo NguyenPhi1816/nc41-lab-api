@@ -36,17 +36,32 @@ describe('NC41 Lab API (e2e)', () => {
       });
   });
 
-  it('/api/v1/auth/google/config (GET) exposes Google OAuth scopes including drive.file', () => {
+  it('/api/v1/auth/google/config (GET) exposes non-sensitive Google OAuth scopes for Drive & Google Picker', () => {
     return request(app.getHttpServer())
       .get('/api/v1/auth/google/config')
       .expect(200)
       .expect((res) => {
-        const body = res.body as { scopes: string[]; driveRootFolderName: string };
+        const body = res.body as {
+          scopes: string[];
+          driveRootFolderName: string;
+          pickerAppId: string;
+        };
         expect(body.scopes).toContain(
           'https://www.googleapis.com/auth/drive.file',
         );
+        expect(body.scopes).not.toContain(
+          'https://www.googleapis.com/auth/drive.metadata.readonly',
+        );
+        expect(typeof body.pickerAppId).toBe('string');
         expect(body.driveRootFolderName).toBe('NC41 Lab');
       });
+  });
+
+  it('/api/v1/media/drive/import (POST) requires JWT authentication', () => {
+    return request(app.getHttpServer())
+      .post('/api/v1/media/drive/import')
+      .send({ sourceFileId: '1AbCdEfGhIjKlMnOpQrStUvWxYz' })
+      .expect(401);
   });
 
   it('/api/v1/recipes (GET) requires JWT authentication', () => {

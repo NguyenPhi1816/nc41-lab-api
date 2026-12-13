@@ -21,6 +21,7 @@ export interface AppConfig {
   };
   google: {
     oauthClientId: string;
+    pickerAppId: string;
     driveRootFolderName: string;
     scopes: readonly string[];
   };
@@ -32,21 +33,37 @@ export interface AppConfig {
 let ephemeralAccessSecret: string | null = null;
 let ephemeralRefreshSecret: string | null = null;
 
-function readFallbackOAuthClientId(): string {
+function readFirebaseAppletConfig(): {
+  oAuthClientId: string;
+  messagingSenderId: string;
+} {
   try {
     const configPath = join(process.cwd(), 'firebase-applet-config.json');
     if (!existsSync(configPath)) {
-      return '';
+      return { oAuthClientId: '', messagingSenderId: '' };
     }
     const parsed = JSON.parse(readFileSync(configPath, 'utf8')) as {
       oAuthClientId?: unknown;
+      messagingSenderId?: unknown;
     };
-    return typeof parsed.oAuthClientId === 'string'
-      ? parsed.oAuthClientId.trim()
-      : '';
+    return {
+      oAuthClientId:
+        typeof parsed.oAuthClientId === 'string'
+          ? parsed.oAuthClientId.trim()
+          : '',
+      messagingSenderId:
+        typeof parsed.messagingSenderId === 'string'
+          ? parsed.messagingSenderId.trim()
+          : '',
+    };
   } catch {
-    return '';
+    return { oAuthClientId: '', messagingSenderId: '' };
   }
+}
+
+function extractNumericProjectNumber(oauthClientId: string): string {
+  const match = /^(\d+)-/.exec(oauthClientId.trim());
+  return match?.[1] ?? '';
 }
 
 const configLogger = new Logger('AppConfig');
@@ -90,8 +107,12 @@ export default (): AppConfig => {
         .filter((origin) => origin.length > 0 && origin !== '*')
     : ['http://localhost:5173', 'http://localhost:3000'];
 
+  const firebaseConfig = readFirebaseAppletConfig();
   const oauthClientId =
-    process.env.GOOGLE_OAUTH_CLIENT_ID?.trim() || readFallbackOAuthClientId();
+    process.env.GOOGLE_OAUTH_CLIENT_ID?.trim() || firebaseConfig.oAuthClientId;
+  const pickerAppId =
+    extractNumericProjectNumber(oauthClientId) ||
+    firebaseConfig.messagingSenderId;
 
   return {
     port: Number.parseInt(process.env.PORT ?? '3000', 10) || 3000,
@@ -112,6 +133,7 @@ export default (): AppConfig => {
     },
     google: {
       oauthClientId,
+      pickerAppId,
       driveRootFolderName:
         process.env.GOOGLE_DRIVE_ROOT_FOLDER_NAME?.trim() || 'NC41 Lab',
       scopes: GOOGLE_OAUTH_SCOPES,

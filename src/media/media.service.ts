@@ -1,6 +1,7 @@
 import {
   BadGatewayException,
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -14,6 +15,10 @@ import { assertValidDriveFileId } from '../common/utils/url-validation.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from '../users/users.service';
 import type {
+  ImportDriveFileDto,
+  ImportDriveFileResponseDto,
+} from './dto/import-drive-file.dto';
+import type {
   DriveFoldersResponseDto,
   DriveQuotaResponseDto,
   UploadSessionDto,
@@ -23,6 +28,49 @@ import type {
 const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
 const FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
+const SHORTCUT_MIME_TYPE = 'application/vnd.google-apps.shortcut';
+const GOOGLE_APPS_MIME_PREFIX = 'application/vnd.google-apps.';
+const MAX_IMPORT_FILE_SIZE_BYTES = 250 * 1024 * 1024; // 250 MB
+
+const ALLOWED_PHOTO_EXTENSIONS = new Set([
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+  'heic',
+  'heif',
+  'tif',
+  'tiff',
+  'avif',
+  'gif',
+  'bmp',
+  'raf',
+  'dng',
+  'arw',
+  'cr2',
+  'cr3',
+  'crw',
+  'nef',
+  'nrw',
+  'orf',
+  'rw2',
+  'pef',
+  'srw',
+  'raw',
+  '3fr',
+  'iiq',
+  'x3f',
+  'gpr',
+  'sr2',
+  'srf',
+  'kdc',
+  'dcr',
+  'mrw',
+  'erf',
+  'mef',
+  'mos',
+  'rwz',
+]);
 
 interface DriveFileMetadata {
   id: string;
@@ -32,6 +80,13 @@ interface DriveFileMetadata {
   trashed?: boolean;
   parents?: string[];
   appProperties?: Record<string, string>;
+  capabilities?: {
+    canCopy?: boolean;
+  };
+  shortcutDetails?: {
+    targetId?: string;
+    targetMimeType?: string;
+  };
 }
 
 interface DriveAboutResponse {
@@ -218,6 +273,123 @@ export class MediaService {
     };
   }
 
+  async importDriveFile(
+    userId: string,
+    googleAccessToken: string,
+    dto: ImportDriveFileDto,
+  ): Promise<ImportDriveFileResponseDto> {
+    assertValidDriveFileId(dto.sourceFileId, 'sourceFileId');
+
+    const { sourceFile, effectiveSourceFileId } =
+      await this.resolvePickedDriveFile(dto.sourceFileId, googleAccessToken);
+
+    if (sourceFile.trashed) {
+      throw new BadRequestException(
+        'Selected Google Drive file is in trash and cannot be imported',
+      );
+    }
+
+    const rawMimeType = (sourceFile.mimeType ?? '').trim().toLowerCase();
+    if (rawMimeType.startsWith(GOOGLE_APPS_MIME_PREFIX)) {
+      throw new BadRequestException(
+        'Google Docs, folders, and native Google Workspace files cannot be imported as photos',
+      );
+    }
+
+    const candidateName = dto.fileName || sourceFile.name || 'imported-photo';
+    this.assertSupportedPhotoFile(rawMimeType, sourceFile.name, dto.fileName);
+
+    if (sourceFile.capabilities?.canCopy === false) {
+      throw new ForbiddenException(
+        'Selected Google Drive file cannot be copied due to owner sharing restrictions',
+      );
+    }
+
+    const sourceSizeBytes = sourceFile.size
+      ? Number.parseInt(sourceFile.size, 10)
+      : NaN;
+    if (!Number.isFinite(sourceSizeBytes) || sourceSizeBytes <= 0) {
+      throw new BadRequestException(
+        'Selected Google Drive file is empty or does not expose a valid binary size',
+      );
+    }
+    if (sourceSizeBytes > MAX_IMPORT_FILE_SIZE_BYTES) {
+      throw new PayloadTooLargeException(
+        'Selected Google Drive file exceeds the maximum supported photo size (250 MB)',
+      );
+    }
+
+    const [folders, quota] = await Promise.all([
+      this.ensureUserFolders(userId, googleAccessToken),
+      this.getDriveQuota(userId, googleAccessToken),
+    ]);
+
+    if (
+      !quota.unlimited &&
+      quota.limitBytes !== null &&
+      quota.usageBytes + sourceSizeBytes > quota.limitBytes
+    ) {
+      throw new PayloadTooLargeException(
+        'Google Drive storage quota exceeded. Free up Drive space to import this file.',
+      );
+    }
+
+    const safeFileName = this.sanitizeFileName(candidateName);
+    const copyUrl = `${DRIVE_API_BASE}/files/${encodeURIComponent(effectiveSourceFileId)}/copy?supportsAllDrives=true&fields=id,name,mimeType,size,parents,appProperties`;
+    const copyRes = await fetch(copyUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${googleAccessToken}`,
+        'Content-Type': 'application/json; charset=UTF-8',
+      },
+      body: JSON.stringify({
+        name: safeFileName,
+        parents: [folders.originalsFolderId],
+        appProperties: {
+          app: 'nc41-lab',
+          purpose: 'original',
+          userId,
+          importedFromDriveFileId: effectiveSourceFileId,
+        },
+      }),
+    });
+
+    await this.assertDriveResponseOk(
+      copyRes,
+      'copy picked file into NC41 Lab/originals',
+    );
+
+    const copied = (await copyRes.json()) as DriveFileMetadata;
+    if (!copied.id) {
+      throw new BadGatewayException(
+        'Google Drive did not return a file ID for the copied photo',
+      );
+    }
+
+    const copiedSizeBytes = copied.size
+      ? Number.parseInt(copied.size, 10)
+      : sourceSizeBytes;
+    const finalSizeBytes =
+      Number.isFinite(copiedSizeBytes) && copiedSizeBytes > 0
+        ? copiedSizeBytes
+        : sourceSizeBytes;
+    const finalFileName = copied.name?.trim() || safeFileName;
+    const finalMimeType =
+      copied.mimeType?.trim() ||
+      sourceFile.mimeType?.trim() ||
+      'application/octet-stream';
+
+    return {
+      driveFileId: copied.id,
+      sourceFileId: effectiveSourceFileId,
+      folderId: folders.originalsFolderId,
+      fileName: finalFileName,
+      mimeType: finalMimeType,
+      fileSizeBytes: finalSizeBytes,
+      downloadPath: `/api/v1/media/drive/files/${encodeURIComponent(copied.id)}`,
+    };
+  }
+
   async verifyOwnedDriveFile(
     fileId: string,
     userId: string,
@@ -280,8 +452,37 @@ export class MediaService {
       },
     });
 
-    if (!photo) {
-      throw new NotFoundException('File not found in your NC41 Lab library');
+    let resolvedMimeType: string | undefined;
+    let resolvedFileName: string | undefined;
+
+    if (photo) {
+      const isOriginal = photo.originalDriveFileId === fileId;
+      resolvedMimeType =
+        (isOriginal ? photo.originalMimeType : photo.thumbnailMimeType) ??
+        undefined;
+      resolvedFileName = isOriginal
+        ? photo.originalFileName
+        : `thumb_${photo.originalFileName}`;
+    } else {
+      // Allow streaming freshly uploaded or Drive-imported files that belong to
+      // this user's NC41 Lab folders before POST /photos persists the record.
+      try {
+        const ownedFile = await this.verifyOwnedDriveFile(
+          fileId,
+          userId,
+          googleAccessToken,
+        );
+        resolvedMimeType = ownedFile.mimeType;
+        resolvedFileName = ownedFile.name;
+      } catch (error) {
+        if (
+          error instanceof BadRequestException ||
+          error instanceof NotFoundException
+        ) {
+          throw new NotFoundException('File not found in your NC41 Lab library');
+        }
+        throw error;
+      }
     }
 
     const url = `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?alt=media`;
@@ -296,16 +497,12 @@ export class MediaService {
       res.body as unknown as NodeWebReadableStream<Uint8Array>,
     );
 
-    const isOriginal = photo.originalDriveFileId === fileId;
     const mimeType =
-      (isOriginal ? photo.originalMimeType : photo.thumbnailMimeType) ||
+      resolvedMimeType ||
       res.headers.get('content-type') ||
       'application/octet-stream';
 
-    const fileName = isOriginal
-      ? photo.originalFileName
-      : `thumb_${photo.originalFileName}`;
-
+    const fileName = resolvedFileName || fileId;
     const contentLength = res.headers.get('content-length') ?? undefined;
 
     return {
@@ -487,7 +684,41 @@ export class MediaService {
       return;
     }
 
+    const errorBody = await res.text().catch(() => '');
+    let googleReason: string | undefined;
+    let googleMessage: string | undefined;
+    try {
+      const parsed = JSON.parse(errorBody) as {
+        error?: {
+          message?: string;
+          errors?: Array<{ reason?: string; message?: string }>;
+        };
+      };
+      googleReason = parsed.error?.errors?.[0]?.reason;
+      googleMessage = parsed.error?.message;
+    } catch {
+      // Non-JSON response body from upstream.
+    }
+
+    if (res.status === 403 && googleReason === 'accessNotConfigured') {
+      this.logger.error(
+        `Google Drive API is disabled in GCP project while trying to ${action}: ${googleMessage ?? errorBody.slice(0, 300)}`,
+      );
+      throw new BadGatewayException(
+        'Google Drive API is not enabled in the Google Cloud project',
+      );
+    }
+
+    if (res.status === 403 && googleReason === 'storageQuotaExceeded') {
+      throw new PayloadTooLargeException(
+        'Google Drive storage quota exceeded. Free up Drive space to upload this file.',
+      );
+    }
+
     if (res.status === 401 || res.status === 403) {
+      this.logger.warn(
+        `Google Drive ${res.status} (${googleReason ?? 'unknown'}) while trying to ${action}: ${googleMessage ?? errorBody.slice(0, 300)}`,
+      );
       throw new UnauthorizedException(
         'Google Drive access token is invalid, expired, or missing drive.file permission',
       );
@@ -496,11 +727,71 @@ export class MediaService {
       throw new NotFoundException('Requested Google Drive resource not found');
     }
 
-    const errorBody = await res.text().catch(() => '');
     this.logger.error(
       `Google Drive API error while trying to ${action} (${res.status}): ${errorBody.slice(0, 300)}`,
     );
     throw new BadGatewayException(`Failed to ${action} on Google Drive`);
+  }
+
+  private async resolvePickedDriveFile(
+    sourceFileId: string,
+    googleAccessToken: string,
+  ): Promise<{ sourceFile: DriveFileMetadata; effectiveSourceFileId: string }> {
+    const metadataFields =
+      'id,name,mimeType,size,trashed,capabilities(canCopy),shortcutDetails(targetId,targetMimeType)';
+    const firstUrl = `${DRIVE_API_BASE}/files/${encodeURIComponent(sourceFileId)}?supportsAllDrives=true&fields=${encodeURIComponent(metadataFields)}`;
+    const firstRes = await this.driveFetch(firstUrl, googleAccessToken);
+    const firstFile = (await firstRes.json()) as DriveFileMetadata;
+
+    if (
+      firstFile.mimeType === SHORTCUT_MIME_TYPE &&
+      firstFile.shortcutDetails?.targetId
+    ) {
+      const targetId = firstFile.shortcutDetails.targetId;
+      assertValidDriveFileId(targetId, 'sourceFileId');
+      const targetUrl = `${DRIVE_API_BASE}/files/${encodeURIComponent(targetId)}?supportsAllDrives=true&fields=${encodeURIComponent(metadataFields)}`;
+      const targetRes = await this.driveFetch(targetUrl, googleAccessToken);
+      const targetFile = (await targetRes.json()) as DriveFileMetadata;
+      return { sourceFile: targetFile, effectiveSourceFileId: targetId };
+    }
+
+    return { sourceFile: firstFile, effectiveSourceFileId: sourceFileId };
+  }
+
+  private assertSupportedPhotoFile(
+    normalizedMimeType: string,
+    sourceName?: string,
+    requestedName?: string,
+  ): void {
+    if (normalizedMimeType === 'image/svg+xml') {
+      throw new BadRequestException(
+        'SVG files are not supported for photo import',
+      );
+    }
+
+    if (normalizedMimeType.startsWith('image/')) {
+      return;
+    }
+
+    const isGenericBinary =
+      normalizedMimeType === '' ||
+      normalizedMimeType === 'application/octet-stream';
+    if (isGenericBinary) {
+      const hasSupportedExt = [sourceName, requestedName].some((name) => {
+        if (!name) return false;
+        const lastDot = name.lastIndexOf('.');
+        if (lastDot <= 0 || lastDot === name.length - 1) return false;
+        const ext = name.slice(lastDot + 1).trim().toLowerCase();
+        return ALLOWED_PHOTO_EXTENSIONS.has(ext);
+      });
+      if (hasSupportedExt) {
+        return;
+      }
+    }
+
+    throw new BadRequestException(
+      'Only image and camera RAW files can be imported from Google Drive',
+    );
   }
 
   private sanitizeFileName(rawName: string): string {

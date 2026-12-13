@@ -95,6 +95,7 @@ describe('AuthService (Google Sign-In)', () => {
       },
       google: {
         oauthClientId: 'test-client-id.apps.googleusercontent.com',
+        pickerAppId: '379648455989',
         driveRootFolderName: 'NC41 Lab',
         scopes: [
           'openid',

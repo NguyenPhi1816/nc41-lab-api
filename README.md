@@ -6,7 +6,7 @@ REST API cho ứng dụng chỉnh ảnh giả lập màu film **NC41 Lab**, xây
 
 - Node.js >= 20
 - Tài khoản [Neon DB](https://neon.tech) (PostgreSQL serverless)
-- Google OAuth Client ID (Web application) có scope `openid`, `email`, `profile`, `https://www.googleapis.com/auth/drive.file`
+- Google OAuth Client ID (Web application) với scope non-sensitive `openid`, `email`, `profile`, `https://www.googleapis.com/auth/drive.file` và bật cả **Google Drive API** + **Google Picker API** (để lưu ảnh và chọn/copy ảnh từ Drive qua Google Picker)
 
 ## 2. Chạy local
 
