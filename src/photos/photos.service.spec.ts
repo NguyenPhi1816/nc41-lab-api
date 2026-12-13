@@ -1,7 +1,12 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  NotFoundException,
+  ValidationPipe,
+} from '@nestjs/common';
 import { FilmStockId, PhotoSource } from '@prisma/client';
 import { MediaService } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { CreatePhotoDto } from './dto/create-photo.dto';
 import { PhotosService } from './photos.service';
 
 describe('PhotosService (Google Drive)', () => {
@@ -57,7 +62,9 @@ describe('PhotosService (Google Drive)', () => {
     };
 
     mediaService = {
-      verifyOwnedDriveFile: jest.fn().mockResolvedValue({ id: 'file_1234567890' }),
+      verifyOwnedDriveFile: jest
+        .fn()
+        .mockResolvedValue({ id: 'file_1234567890' }),
       deleteDriveFile: jest.fn().mockResolvedValue(undefined),
       deleteDriveFiles: jest.fn().mockResolvedValue(undefined),
     };
@@ -142,5 +149,37 @@ describe('PhotosService (Google Drive)', () => {
     await expect(service.findOne(userId, photoId)).rejects.toThrow(
       NotFoundException,
     );
+  });
+
+  it('accepts dynamicRange, colorChromeEffect, and colorChromeBlue in CreatePhotoDto params', async () => {
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    });
+
+    const validated = (await pipe.transform(
+      {
+        displayName: 'DSCF0790.JPG',
+        filmStock: FilmStockId.CLASSIC_NEG,
+        source: PhotoSource.IMPORTED,
+        originalDriveFileId: '1CopiedOriginalDriveFileId123',
+        originalFileName: 'DSCF0790.JPG',
+        originalMimeType: 'image/jpeg',
+        originalSizeBytes: 8_200_000,
+        params: {
+          exposure: 0,
+          dynamicRange: 'DR200',
+          colorChromeEffect: 'WEAK',
+          colorChromeBlue: 'STRONG',
+          clarity: 0,
+        },
+      },
+      { type: 'body', metatype: CreatePhotoDto },
+    )) as CreatePhotoDto;
+
+    expect(validated.params.dynamicRange).toBe('DR200');
+    expect(validated.params.colorChromeEffect).toBe('WEAK');
+    expect(validated.params.colorChromeBlue).toBe('STRONG');
   });
 });
