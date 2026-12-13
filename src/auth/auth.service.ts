@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -14,6 +15,10 @@ import type {
 } from '../common/interfaces/authenticated-user.interface';
 import { parseDurationToMs } from '../common/utils/duration.util';
 import { assertSafeHttpsUrl } from '../common/utils/url-validation.util';
+import {
+  type FreshDriveAccessTokenResponse,
+  GoogleDriveTokenService,
+} from '../media/google-drive-token.service';
 import { MediaService } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { UserResponseDto } from '../users/dto/user-response.dto';
@@ -32,6 +37,7 @@ export interface GoogleClientConfigResponse {
   pickerAppId: string;
   scopes: readonly string[];
   driveRootFolderName: string;
+  supportsOfflineDrive: boolean;
 }
 
 interface GoogleTokenInfoResponse {
@@ -67,6 +73,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly usersService: UsersService,
     private readonly mediaService: MediaService,
+    private readonly googleDriveTokenService: GoogleDriveTokenService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
   ) {}
@@ -84,6 +91,8 @@ export class AuthService {
       driveRootFolderName:
         this.configService.get<string>('google.driveRootFolderName') ??
         'NC41 Lab',
+      supportsOfflineDrive:
+        this.googleDriveTokenService.isOfflineDriveConfigured(),
     };
   }
 
@@ -91,9 +100,27 @@ export class AuthService {
     dto: GoogleAuthDto,
     userAgent?: string,
   ): Promise<AuthTokensResponse> {
-    const verifiedIdentity = await this.verifyGoogleAccessToken(
-      dto.googleAccessToken,
-    );
+    let accessToken: string;
+    let refreshToken: string | undefined;
+    let expiresInSeconds = 3000;
+
+    if (dto.authorizationCode?.trim()) {
+      const exchanged =
+        await this.googleDriveTokenService.exchangeAuthorizationCode(
+          dto.authorizationCode.trim(),
+        );
+      accessToken = exchanged.accessToken;
+      refreshToken = exchanged.refreshToken;
+      expiresInSeconds = exchanged.expiresInSeconds;
+    } else if (dto.googleAccessToken?.trim()) {
+      accessToken = dto.googleAccessToken.trim();
+    } else {
+      throw new BadRequestException(
+        'Either authorizationCode or googleAccessToken is required to sign in with Google',
+      );
+    }
+
+    const verifiedIdentity = await this.verifyGoogleAccessToken(accessToken);
 
     let user = await this.usersService.upsertFromGoogle({
       googleId: verifiedIdentity.googleId,
@@ -102,11 +129,33 @@ export class AuthService {
       avatarUrl: verifiedIdentity.avatarUrl,
     });
 
-    // Link / initialize NC41 Lab Drive folders using the same Google account token.
-    await this.mediaService.ensureUserFolders(user.id, dto.googleAccessToken);
+    if (refreshToken) {
+      await this.googleDriveTokenService.storeEncryptedRefreshToken(
+        user.id,
+        refreshToken,
+      );
+    }
+    this.googleDriveTokenService.cacheAccessToken(
+      user.id,
+      accessToken,
+      expiresInSeconds,
+    );
+
+    // Link / initialize NC41 Lab Drive folders using the verified Google access token.
+    await this.mediaService.ensureUserFolders(user.id, accessToken);
     user = await this.usersService.findByIdOrThrow(user.id);
 
     return this.issueTokenPair(user, userAgent);
+  }
+
+  async getDriveAccessToken(
+    userId: string,
+  ): Promise<FreshDriveAccessTokenResponse> {
+    return this.googleDriveTokenService.getFreshDriveAccessToken(userId);
+  }
+
+  async disconnectDrive(userId: string): Promise<{ disconnected: true }> {
+    return this.googleDriveTokenService.disconnectDrive(userId);
   }
 
   async refresh(

@@ -27,6 +27,7 @@ import {
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
+import { GoogleDriveTokenService } from '../media/google-drive-token.service';
 import { CreatePhotoDto } from './dto/create-photo.dto';
 import {
   type PaginatedPhotoEditsResponse,
@@ -40,7 +41,10 @@ import { PhotosService } from './photos.service';
 @UseGuards(JwtAuthGuard)
 @Controller('photos')
 export class PhotosController {
-  constructor(private readonly photosService: PhotosService) {}
+  constructor(
+    private readonly photosService: PhotosService,
+    private readonly googleDriveTokenService: GoogleDriveTokenService,
+  ) {}
 
   @Get()
   @ApiOperation({
@@ -69,7 +73,7 @@ export class PhotosController {
     name: GOOGLE_ACCESS_TOKEN_HEADER,
     required: false,
     description:
-      'Optional Google access token to verify uploaded Drive file ownership immediately',
+      'Optional Google access token to verify uploaded Drive file ownership (resolved automatically if offline Drive is connected)',
   })
   @ApiOperation({
     summary:
@@ -81,7 +85,12 @@ export class PhotosController {
     @Body() dto: CreatePhotoDto,
     @GoogleAccessToken(false) googleAccessToken?: string,
   ): Promise<PhotoEditResponseDto> {
-    return this.photosService.create(user.id, dto, googleAccessToken);
+    const token =
+      await this.googleDriveTokenService.resolveOptionalAccessToken(
+        user.id,
+        googleAccessToken,
+      );
+    return this.photosService.create(user.id, dto, token);
   }
 
   @Patch(':id')
@@ -89,7 +98,7 @@ export class PhotosController {
     name: GOOGLE_ACCESS_TOKEN_HEADER,
     required: false,
     description:
-      'Required when replacing or removing an existing thumbnail stored in Google Drive',
+      'Optional Google access token when replacing/removing an existing thumbnail (resolved automatically if offline Drive is connected)',
   })
   @ApiOperation({
     summary:
@@ -102,14 +111,20 @@ export class PhotosController {
     @Body() dto: UpdatePhotoDto,
     @GoogleAccessToken(false) googleAccessToken?: string,
   ): Promise<PhotoEditResponseDto> {
-    return this.photosService.update(user.id, id, dto, googleAccessToken);
+    const token =
+      await this.googleDriveTokenService.resolveOptionalAccessToken(
+        user.id,
+        googleAccessToken,
+      );
+    return this.photosService.update(user.id, id, dto, token);
   }
 
   @Delete(':id')
   @ApiHeader({
     name: GOOGLE_ACCESS_TOKEN_HEADER,
-    required: true,
-    description: 'Google OAuth access token with drive.file scope',
+    required: false,
+    description:
+      'Optional Google OAuth access token with drive.file scope (resolved automatically if offline Drive is connected)',
   })
   @ApiQuery({
     name: 'confirm',
@@ -126,22 +141,22 @@ export class PhotosController {
   async remove(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @GoogleAccessToken() googleAccessToken: string,
+    @GoogleAccessToken(false) googleAccessToken?: string,
     @Query('confirm') confirm?: string,
   ): Promise<{ deleted: true; id: string }> {
-    return this.photosService.remove(
+    const token = await this.googleDriveTokenService.resolveAccessToken(
       user.id,
-      id,
       googleAccessToken,
-      confirm === 'true',
     );
+    return this.photosService.remove(user.id, id, token, confirm === 'true');
   }
 
   @Delete()
   @ApiHeader({
     name: GOOGLE_ACCESS_TOKEN_HEADER,
-    required: true,
-    description: 'Google OAuth access token with drive.file scope',
+    required: false,
+    description:
+      'Optional Google OAuth access token with drive.file scope (resolved automatically if offline Drive is connected)',
   })
   @ApiQuery({
     name: 'confirm',
@@ -157,13 +172,13 @@ export class PhotosController {
   @ApiOkResponse({ description: 'Photo library cleared' })
   async removeAll(
     @CurrentUser() user: AuthenticatedUser,
-    @GoogleAccessToken() googleAccessToken: string,
+    @GoogleAccessToken(false) googleAccessToken?: string,
     @Query('confirm') confirm?: string,
   ): Promise<{ deletedCount: number }> {
-    return this.photosService.removeAll(
+    const token = await this.googleDriveTokenService.resolveAccessToken(
       user.id,
       googleAccessToken,
-      confirm === 'true',
     );
+    return this.photosService.removeAll(user.id, token, confirm === 'true');
   }
 }

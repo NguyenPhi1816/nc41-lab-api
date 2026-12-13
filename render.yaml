@@ -24,6 +24,10 @@ services:
         value: 30d
       - key: GOOGLE_OAUTH_CLIENT_ID
         sync: false
+      - key: GOOGLE_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_TOKEN_ENCRYPTION_KEY
+        generateValue: true
       - key: GOOGLE_DRIVE_ROOT_FOLDER_NAME
         value: NC41 Lab
       - key: FRONTEND_ORIGINS

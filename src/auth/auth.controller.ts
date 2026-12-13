@@ -129,6 +129,38 @@ export class AuthController {
     return result;
   }
 
+  @Get('google/drive-token')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary:
+      'Get a fresh short-lived Google Drive access token (auto-refreshed from encrypted server-side refresh token) for Google Picker or direct Drive uploads',
+  })
+  @ApiOkResponse({ description: 'Fresh Google Drive access token' })
+  async getDriveAccessToken(
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    return this.authService.getDriveAccessToken(user.id);
+  }
+
+  @Post('google/disconnect')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary:
+      'Disconnect persistent Google Drive access and clear stored encrypted refresh token',
+  })
+  @ApiOkResponse({ description: 'Google Drive refresh token cleared' })
+  async disconnectDrive(
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ disconnected: true }> {
+    return this.authService.disconnectDrive(user.id);
+  }
+
   @Get('me')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('access-token')

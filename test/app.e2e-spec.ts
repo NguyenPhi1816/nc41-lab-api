@@ -45,6 +45,7 @@ describe('NC41 Lab API (e2e)', () => {
           scopes: string[];
           driveRootFolderName: string;
           pickerAppId: string;
+          supportsOfflineDrive: boolean;
         };
         expect(body.scopes).toContain(
           'https://www.googleapis.com/auth/drive.file',
@@ -53,8 +54,21 @@ describe('NC41 Lab API (e2e)', () => {
           'https://www.googleapis.com/auth/drive.metadata.readonly',
         );
         expect(typeof body.pickerAppId).toBe('string');
+        expect(typeof body.supportsOfflineDrive).toBe('boolean');
         expect(body.driveRootFolderName).toBe('NC41 Lab');
       });
+  });
+
+  it('/api/v1/auth/google/drive-token (GET) requires JWT authentication', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/auth/google/drive-token')
+      .expect(401);
+  });
+
+  it('/api/v1/auth/google/disconnect (POST) requires JWT authentication', () => {
+    return request(app.getHttpServer())
+      .post('/api/v1/auth/google/disconnect')
+      .expect(401);
   });
 
   it('/api/v1/media/drive/import (POST) requires JWT authentication', () => {

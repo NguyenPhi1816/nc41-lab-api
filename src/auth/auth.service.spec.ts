@@ -1,6 +1,7 @@
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { GoogleDriveTokenService } from '../media/google-drive-token.service';
 import { MediaService } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from '../users/users.service';
@@ -17,6 +18,8 @@ describe('AuthService (Google Sign-In)', () => {
     driveRootFolderId: 'drive-root-folder-123',
     driveOriginalsFolderId: 'drive-originals-123',
     driveThumbnailsFolderId: 'drive-thumbs-123',
+    googleRefreshTokenEncrypted: 'v1:iv:tag:cipher',
+    googleRefreshTokenUpdatedAt: new Date(),
     storageUsedBytes: 0n,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -40,6 +43,14 @@ describe('AuthService (Google Sign-In)', () => {
   };
   let mediaService: {
     ensureUserFolders: jest.Mock;
+  };
+  let googleDriveTokenService: {
+    isOfflineDriveConfigured: jest.Mock;
+    exchangeAuthorizationCode: jest.Mock;
+    storeEncryptedRefreshToken: jest.Mock;
+    cacheAccessToken: jest.Mock;
+    getFreshDriveAccessToken: jest.Mock;
+    disconnectDrive: jest.Mock;
   };
   let jwtService: JwtService;
   let configService: ConfigService;
@@ -71,6 +82,7 @@ describe('AuthService (Google Sign-In)', () => {
         driveRootFolderId: u.driveRootFolderId,
         driveOriginalsFolderId: u.driveOriginalsFolderId,
         driveThumbnailsFolderId: u.driveThumbnailsFolderId,
+        driveConnected: Boolean(u.googleRefreshTokenEncrypted),
         storageUsedBytes: Number(u.storageUsedBytes),
         createdAt: u.createdAt,
         updatedAt: u.updatedAt,
@@ -83,6 +95,23 @@ describe('AuthService (Google Sign-In)', () => {
         originalsFolderId: baseUser.driveOriginalsFolderId,
         thumbnailsFolderId: baseUser.driveThumbnailsFolderId,
       }),
+    };
+
+    googleDriveTokenService = {
+      isOfflineDriveConfigured: jest.fn().mockReturnValue(true),
+      exchangeAuthorizationCode: jest.fn().mockResolvedValue({
+        accessToken: 'ya29.exchanged_google_access_token',
+        refreshToken: '1//0g_permanent_refresh_token',
+        expiresInSeconds: 3600,
+      }),
+      storeEncryptedRefreshToken: jest.fn().mockResolvedValue(undefined),
+      cacheAccessToken: jest.fn(),
+      getFreshDriveAccessToken: jest.fn().mockResolvedValue({
+        accessToken: 'ya29.fresh_access_token',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        expiresInSeconds: 3600,
+      }),
+      disconnectDrive: jest.fn().mockResolvedValue({ disconnected: true }),
     };
 
     jwtService = new JwtService({});
@@ -110,6 +139,7 @@ describe('AuthService (Google Sign-In)', () => {
       prisma as unknown as PrismaService,
       usersService as unknown as UsersService,
       mediaService as unknown as MediaService,
+      googleDriveTokenService as unknown as GoogleDriveTokenService,
       jwtService,
       configService,
     );
@@ -194,5 +224,46 @@ describe('AuthService (Google Sign-In)', () => {
         where: { userId, revokedAt: null },
       }),
     );
+  });
+
+  it('exchanges authorizationCode for offline Drive refresh token and stores it encrypted', async () => {
+    fetchSpy
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            aud: 'test-client-id.apps.googleusercontent.com',
+            scope:
+              'openid email profile https://www.googleapis.com/auth/drive.file',
+          }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            sub: baseUser.googleId,
+            email: baseUser.email,
+            email_verified: true,
+            name: baseUser.displayName,
+            picture: baseUser.avatarUrl,
+          }),
+      } as Response);
+
+    const authResult = await service.signInWithGoogle({
+      authorizationCode: '4/0AY0e-g7_sample_gis_code',
+    });
+
+    expect(
+      googleDriveTokenService.exchangeAuthorizationCode,
+    ).toHaveBeenCalledWith('4/0AY0e-g7_sample_gis_code');
+    expect(
+      googleDriveTokenService.storeEncryptedRefreshToken,
+    ).toHaveBeenCalledWith(userId, '1//0g_permanent_refresh_token');
+    expect(googleDriveTokenService.cacheAccessToken).toHaveBeenCalledWith(
+      userId,
+      'ya29.exchanged_google_access_token',
+      3600,
+    );
+    expect(authResult.user.driveConnected).toBe(true);
   });
 });

@@ -21,6 +21,8 @@ export interface AppConfig {
   };
   google: {
     oauthClientId: string;
+    oauthClientSecret: string;
+    tokenEncryptionKey: string;
     pickerAppId: string;
     driveRootFolderName: string;
     scopes: readonly string[];
@@ -110,9 +112,17 @@ export default (): AppConfig => {
   const firebaseConfig = readFirebaseAppletConfig();
   const oauthClientId =
     process.env.GOOGLE_OAUTH_CLIENT_ID?.trim() || firebaseConfig.oAuthClientId;
+  const oauthClientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() || '';
   const pickerAppId =
     extractNumericProjectNumber(oauthClientId) ||
     firebaseConfig.messagingSenderId;
+  const jwtRefreshSecret = resolveJwtSecret(
+    process.env.JWT_REFRESH_SECRET,
+    'JWT_REFRESH_SECRET',
+    'refresh',
+  );
+  const tokenEncryptionKey =
+    process.env.GOOGLE_TOKEN_ENCRYPTION_KEY?.trim() || jwtRefreshSecret;
 
   return {
     port: Number.parseInt(process.env.PORT ?? '3000', 10) || 3000,
@@ -123,16 +133,14 @@ export default (): AppConfig => {
         'JWT_ACCESS_SECRET',
         'access',
       ),
-      refreshSecret: resolveJwtSecret(
-        process.env.JWT_REFRESH_SECRET,
-        'JWT_REFRESH_SECRET',
-        'refresh',
-      ),
+      refreshSecret: jwtRefreshSecret,
       accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN?.trim() || '15m',
       refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN?.trim() || '30d',
     },
     google: {
       oauthClientId,
+      oauthClientSecret,
+      tokenEncryptionKey,
       pickerAppId,
       driveRootFolderName:
         process.env.GOOGLE_DRIVE_ROOT_FOLDER_NAME?.trim() || 'NC41 Lab',

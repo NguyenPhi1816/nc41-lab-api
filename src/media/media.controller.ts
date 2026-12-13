@@ -35,20 +35,24 @@ import {
   UploadSessionDto,
   UploadSessionResponseDto,
 } from './dto/upload-session.dto';
+import { GoogleDriveTokenService } from './google-drive-token.service';
 import { MediaService } from './media.service';
 
 @ApiTags('Media (Google Drive)')
 @ApiBearerAuth('access-token')
 @ApiHeader({
   name: GOOGLE_ACCESS_TOKEN_HEADER,
-  required: true,
+  required: false,
   description:
-    'Google OAuth access token with drive.file scope (also grants per-file access to photos selected via Google Picker with pickerAppId)',
+    'Optional Google OAuth access token with drive.file scope. When omitted, the backend automatically uses the user encrypted Google refresh token.',
 })
 @UseGuards(JwtAuthGuard)
 @Controller('media')
 export class MediaController {
-  constructor(private readonly mediaService: MediaService) {}
+  constructor(
+    private readonly mediaService: MediaService,
+    private readonly googleDriveTokenService: GoogleDriveTokenService,
+  ) {}
 
   @Post('drive/ensure-folders')
   @HttpCode(HttpStatus.OK)
@@ -59,9 +63,13 @@ export class MediaController {
   @ApiOkResponse({ type: DriveFoldersResponseDto })
   async ensureFolders(
     @CurrentUser() user: AuthenticatedUser,
-    @GoogleAccessToken() googleAccessToken: string,
+    @GoogleAccessToken(false) googleAccessToken?: string,
   ): Promise<DriveFoldersResponseDto> {
-    return this.mediaService.ensureUserFolders(user.id, googleAccessToken);
+    const token = await this.googleDriveTokenService.resolveAccessToken(
+      user.id,
+      googleAccessToken,
+    );
+    return this.mediaService.ensureUserFolders(user.id, token);
   }
 
   @Get('drive/quota')
@@ -71,9 +79,13 @@ export class MediaController {
   @ApiOkResponse({ type: DriveQuotaResponseDto })
   async getQuota(
     @CurrentUser() user: AuthenticatedUser,
-    @GoogleAccessToken() googleAccessToken: string,
+    @GoogleAccessToken(false) googleAccessToken?: string,
   ): Promise<DriveQuotaResponseDto> {
-    return this.mediaService.getDriveQuota(user.id, googleAccessToken);
+    const token = await this.googleDriveTokenService.resolveAccessToken(
+      user.id,
+      googleAccessToken,
+    );
+    return this.mediaService.getDriveQuota(user.id, token);
   }
 
   @Post('upload-session')
@@ -85,13 +97,17 @@ export class MediaController {
   @ApiOkResponse({ type: UploadSessionResponseDto })
   async createUploadSession(
     @CurrentUser() user: AuthenticatedUser,
-    @GoogleAccessToken() googleAccessToken: string,
     @Body() dto: UploadSessionDto,
     @Req() req: Request,
+    @GoogleAccessToken(false) googleAccessToken?: string,
   ): Promise<UploadSessionResponseDto> {
-    return this.mediaService.createUploadSession(
+    const token = await this.googleDriveTokenService.resolveAccessToken(
       user.id,
       googleAccessToken,
+    );
+    return this.mediaService.createUploadSession(
+      user.id,
+      token,
       dto,
       req.headers.origin,
     );
@@ -106,10 +122,14 @@ export class MediaController {
   @ApiOkResponse({ type: ImportDriveFileResponseDto })
   async importDriveFile(
     @CurrentUser() user: AuthenticatedUser,
-    @GoogleAccessToken() googleAccessToken: string,
     @Body() dto: ImportDriveFileDto,
+    @GoogleAccessToken(false) googleAccessToken?: string,
   ): Promise<ImportDriveFileResponseDto> {
-    return this.mediaService.importDriveFile(user.id, googleAccessToken, dto);
+    const token = await this.googleDriveTokenService.resolveAccessToken(
+      user.id,
+      googleAccessToken,
+    );
+    return this.mediaService.importDriveFile(user.id, token, dto);
   }
 
   @Get('drive/files/:fileId')
@@ -119,14 +139,18 @@ export class MediaController {
   })
   async downloadFile(
     @CurrentUser() user: AuthenticatedUser,
-    @GoogleAccessToken() googleAccessToken: string,
     @Param('fileId') fileId: string,
     @Res() res: Response,
+    @GoogleAccessToken(false) googleAccessToken?: string,
   ): Promise<void> {
+    const token = await this.googleDriveTokenService.resolveAccessToken(
+      user.id,
+      googleAccessToken,
+    );
     const file = await this.mediaService.downloadOwnedDriveFile(
       user.id,
       fileId,
-      googleAccessToken,
+      token,
     );
 
     res.setHeader('Content-Type', file.mimeType);

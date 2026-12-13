@@ -27,6 +27,13 @@ export class UserResponseDto {
   driveThumbnailsFolderId!: string | null;
 
   @ApiProperty({
+    example: true,
+    description:
+      'Whether the backend has a stored encrypted Google refresh token for automatic Drive access without reconnecting',
+  })
+  driveConnected!: boolean;
+
+  @ApiProperty({
     example: 0,
     description: 'Total bytes stored by NC41 Lab in the user Google Drive',
   })
@@ -48,6 +55,7 @@ export class UserResponseDto {
     dto.driveRootFolderId = user.driveRootFolderId;
     dto.driveOriginalsFolderId = user.driveOriginalsFolderId;
     dto.driveThumbnailsFolderId = user.driveThumbnailsFolderId;
+    dto.driveConnected = Boolean(user.googleRefreshTokenEncrypted);
     dto.storageUsedBytes = Number(user.storageUsedBytes);
     dto.createdAt = user.createdAt;
     dto.updatedAt = user.updatedAt;

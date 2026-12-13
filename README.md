@@ -36,10 +36,11 @@ Dự án đã cấu hình sẵn **`render.yaml`** (Blueprint) và **`Dockerfile`
 ### Các bước deploy trên Render (1 lần duy nhất):
 1. Push mã nguồn lên GitHub nhánh `main`.
 2. Vào [Render Dashboard](https://dashboard.render.com) → **New + → Blueprint** → chọn repo `nc41-lab-api`.
-3. Render tự đọc `render.yaml` và tự sinh `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`; bạn chỉ cần điền 4 biến:
+3. Render tự đọc `render.yaml` và tự sinh `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` / `GOOGLE_TOKEN_ENCRYPTION_KEY`; bạn chỉ cần điền các biến:
    - `DATABASE_URL` *(chuỗi `-pooler` của Neon DB kèm `?sslmode=require`)*
    - `DIRECT_URL` *(chuỗi kết nối trực tiếp của Neon DB)*
    - `GOOGLE_OAUTH_CLIENT_ID` *(Client ID trên Google Cloud Console)*
+   - `GOOGLE_OAUTH_CLIENT_SECRET` *(Client Secret trên Google Cloud Console — bật kết nối Google Drive vĩnh viễn tự làm mới token)*
    - `FRONTEND_ORIGINS` *(URL Vercel của frontend, ví dụ `https://nc41-lab.vercel.app`)*
 4. Bấm **Apply** — từ đó mỗi lần bạn merge PR vào `main`, Render sẽ tự chạy lint, test, build và deploy bản mới.
 
