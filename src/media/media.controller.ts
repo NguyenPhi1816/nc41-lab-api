@@ -8,6 +8,7 @@ import {
   Post,
   Req,
   Res,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -147,16 +148,41 @@ export class MediaController {
       user.id,
       googleAccessToken,
     );
-    const file = await this.mediaService.downloadOwnedDriveFile(
-      user.id,
-      fileId,
-      token,
-    );
+
+    let file: Awaited<ReturnType<MediaService['downloadOwnedDriveFile']>>;
+    try {
+      file = await this.mediaService.downloadOwnedDriveFile(
+        user.id,
+        fileId,
+        token,
+      );
+    } catch (error) {
+      if (
+        error instanceof UnauthorizedException &&
+        this.googleDriveTokenService.isOfflineDriveConfigured()
+      ) {
+        this.googleDriveTokenService.evictCachedAccessToken(user.id);
+        const fresh =
+          await this.googleDriveTokenService.getFreshDriveAccessToken(user.id);
+        file = await this.mediaService.downloadOwnedDriveFile(
+          user.id,
+          fileId,
+          fresh.accessToken,
+        );
+      } else {
+        throw error;
+      }
+    }
+
+    const asciiFileName =
+      file.fileName.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '') ||
+      'photo';
+    const encodedFileName = encodeURIComponent(file.fileName);
 
     res.setHeader('Content-Type', file.mimeType);
     res.setHeader(
       'Content-Disposition',
-      `inline; filename="${file.fileName.replace(/"/g, '')}"`,
+      `inline; filename="${asciiFileName}"; filename*=UTF-8''${encodedFileName}`,
     );
     res.setHeader('Cache-Control', 'private, max-age=3600');
     if (file.contentLength) {
