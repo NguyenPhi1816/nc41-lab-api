@@ -8,5 +8,4 @@ coverage
 !.env.example
 *.log
 README.md
-public
 favicon.ico
