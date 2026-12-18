@@ -33,6 +33,8 @@ COPY --from=builder --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/prisma ./prisma
 COPY --from=builder --chown=node:node /app/dist ./dist
 
+RUN mkdir -p /app/public/community-previews && chown node:node /app && chown -R node:node /app/public
+
 USER node
 EXPOSE 10000
 
