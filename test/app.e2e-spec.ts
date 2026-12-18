@@ -81,4 +81,24 @@ describe('NC41 Lab API (e2e)', () => {
   it('/api/v1/recipes (GET) requires JWT authentication', () => {
     return request(app.getHttpServer()).get('/api/v1/recipes').expect(401);
   });
+
+  it('/api/v1/community-recipes/me/saved-ids (GET) requires JWT authentication', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/community-recipes/me/saved-ids')
+      .expect(401);
+  });
+
+  it('/api/v1/community-recipes (POST) requires JWT authentication', () => {
+    return request(app.getHttpServer())
+      .post('/api/v1/community-recipes')
+      .send({ name: 'Test', filmStock: 'CLASSIC_CHROME' })
+      .expect(401);
+  });
+
+  it('/api/v1/community-recipes/:idOrSlug/save (POST) requires JWT authentication', () => {
+    return request(app.getHttpServer())
+      .post('/api/v1/community-recipes/fxw-easy-reala-ace/save')
+      .send({})
+      .expect(401);
+  });
 });

@@ -23,7 +23,9 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:push": "prisma db push",
-    "prisma:studio": "prisma studio"
+    "prisma:studio": "prisma studio",
+    "scrape:community": "node scripts/scrape-community-recipes.mjs",
+    "seed:community": "node prisma/seed-community.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

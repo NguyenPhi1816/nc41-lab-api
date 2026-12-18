@@ -4,6 +4,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
 import configuration from './common/config/configuration';
+import { CommunityRecipesModule } from './community-recipes/community-recipes.module';
 import { HealthModule } from './health/health.module';
 import { MediaModule } from './media/media.module';
 import { PhotosModule } from './photos/photos.module';
@@ -23,6 +24,7 @@ import { UsersModule } from './users/users.module';
     AuthModule,
     MediaModule,
     RecipesModule,
+    CommunityRecipesModule,
     PhotosModule,
   ],
   controllers: [AppController],

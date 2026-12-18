@@ -57,6 +57,18 @@ enum PhotoSource {
   IMPORTED
 }
 
+enum CommunityRecipeSource {
+  FUJIXWEEKLY
+  FUJISTYLE
+  COMMUNITY
+}
+
+enum CommunityRecipeStatus {
+  PUBLISHED
+  PENDING
+  ARCHIVED
+}
+
 model User {
   id                          String    @id @default(uuid()) @db.Uuid
   googleId                    String    @unique
@@ -72,9 +84,11 @@ model User {
   createdAt                   DateTime  @default(now())
   updatedAt                   DateTime  @updatedAt
 
-  refreshTokens RefreshToken[]
-  customRecipes CustomRecipe[]
-  photoEdits    PhotoEdit[]
+  refreshTokens             RefreshToken[]
+  customRecipes             CustomRecipe[]
+  photoEdits                PhotoEdit[]
+  submittedCommunityRecipes CommunityRecipe[]
+  communityRecipeSaves      CommunityRecipeSave[]
 
   @@map("users")
 }
@@ -96,35 +110,111 @@ model RefreshToken {
 }
 
 model CustomRecipe {
-  id                String           @id @default(uuid()) @db.Uuid
-  userId            String           @db.Uuid
-  name              String
-  filmStock         FilmStockId
-  includeExposure   Boolean          @default(false)
-  exposureEv        Float            @default(0)
-  dynamicRange      DynamicRangeMode @default(DR100)
-  highlightTone     Float            @default(0)
-  shadowTone        Float            @default(0)
-  color             Float            @default(0)
-  colorChromeEffect EffectStrength   @default(OFF)
-  colorChromeBlue   EffectStrength   @default(OFF)
-  wbMode            WhiteBalanceMode @default(AUTO)
-  wbKelvin          Int              @default(5500)
-  wbShiftRed        Int              @default(0)
-  wbShiftBlue       Int              @default(0)
-  clarity           Float            @default(0)
-  sharpness         Float            @default(0)
-  noiseReduction    Float            @default(0)
-  grain             GrainMode        @default(OFF)
-  grainSize         GrainSizeMode    @default(SMALL)
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
+  id                      String           @id @default(uuid()) @db.Uuid
+  userId                  String           @db.Uuid
+  sourceCommunityRecipeId String?          @db.Uuid
+  name                    String
+  filmStock               FilmStockId
+  includeExposure         Boolean          @default(false)
+  exposureEv              Float            @default(0)
+  dynamicRange            DynamicRangeMode @default(DR100)
+  highlightTone           Float            @default(0)
+  shadowTone              Float            @default(0)
+  color                   Float            @default(0)
+  colorChromeEffect       EffectStrength   @default(OFF)
+  colorChromeBlue         EffectStrength   @default(OFF)
+  wbMode                  WhiteBalanceMode @default(AUTO)
+  wbKelvin                Int              @default(5500)
+  wbShiftRed              Int              @default(0)
+  wbShiftBlue             Int              @default(0)
+  clarity                 Float            @default(0)
+  sharpness               Float            @default(0)
+  noiseReduction          Float            @default(0)
+  grain                   GrainMode        @default(OFF)
+  grainSize               GrainSizeMode    @default(SMALL)
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
 
-  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  photoEdits PhotoEdit[]
+  user                  User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceCommunityRecipe CommunityRecipe? @relation(fields: [sourceCommunityRecipeId], references: [id], onDelete: SetNull)
+  photoEdits            PhotoEdit[]
 
   @@index([userId, createdAt])
+  @@index([sourceCommunityRecipeId])
   @@map("custom_recipes")
+}
+
+model CommunityRecipe {
+  id                      String                @id @default(uuid()) @db.Uuid
+  slug                    String                @unique
+  name                    String
+  summary                 String                @default("")
+  source                  CommunityRecipeSource
+  sourceName              String
+  sourceUrl               String?
+  externalKey             String?
+  authorName              String
+  submittedByUserId       String?               @db.Uuid
+  sensor                  String?
+  cameraModel             String?
+  tags                    String[]              @default([])
+  lighting                String?
+  featured                Boolean               @default(false)
+  status                  CommunityRecipeStatus @default(PUBLISHED)
+  filmStock               FilmStockId
+  includeExposure         Boolean               @default(false)
+  exposureEv              Float                 @default(0)
+  dynamicRange            DynamicRangeMode      @default(DR100)
+  highlightTone           Float                 @default(0)
+  shadowTone              Float                 @default(0)
+  color                   Float                 @default(0)
+  colorChromeEffect       EffectStrength        @default(OFF)
+  colorChromeBlue         EffectStrength        @default(OFF)
+  wbMode                  WhiteBalanceMode      @default(AUTO)
+  wbKelvin                Int                   @default(5500)
+  wbShiftRed              Int                   @default(0)
+  wbShiftBlue             Int                   @default(0)
+  clarity                 Float                 @default(0)
+  sharpness               Float                 @default(0)
+  noiseReduction          Float                 @default(0)
+  grain                   GrainMode             @default(OFF)
+  grainSize               GrainSizeMode         @default(SMALL)
+  sourceDynamicRangeLabel String?
+  sourceWbLabel           String?
+  sourceExposureNote      String?
+  sourceIsoNote           String?
+  sourceLikesCount        Int                   @default(0)
+  saveCount               Int                   @default(0)
+  publishedAt             DateTime?
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+
+  submittedBy  User?                 @relation(fields: [submittedByUserId], references: [id], onDelete: SetNull)
+  saves        CommunityRecipeSave[]
+  clonedCopies CustomRecipe[]
+
+  @@unique([source, externalKey])
+  @@index([status, source, saveCount])
+  @@index([status, filmStock])
+  @@index([status, featured, saveCount])
+  @@index([submittedByUserId])
+  @@map("community_recipes")
+}
+
+model CommunityRecipeSave {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @db.Uuid
+  communityRecipeId String   @db.Uuid
+  customRecipeId    String?  @db.Uuid
+  createdAt         DateTime @default(now())
+
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  communityRecipe CommunityRecipe @relation(fields: [communityRecipeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, communityRecipeId])
+  @@index([userId, createdAt])
+  @@index([communityRecipeId])
+  @@map("community_recipe_saves")
 }
 
 model PhotoEdit {
