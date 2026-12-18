@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '@prisma/client';
@@ -132,8 +132,96 @@ async function main() {
     console.log(
       `[seed-community] Successfully upserted ${upserted} community recipes.`,
     );
+
+    await syncPreviewUrlsFromDisk(prisma);
   } finally {
     await prisma.$disconnect();
+  }
+}
+
+const PREVIEW_FILE_RE =
+  /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-[0-9a-f]+(-thumb)?\.(jpg|jpeg|png|webp)$/i;
+const PUBLIC_PREVIEW_PREFIX = '/public/community-previews/';
+
+async function syncPreviewUrlsFromDisk(prisma) {
+  const previewDir = path.resolve(__dirname, '..', 'public', 'community-previews');
+  let files;
+  try {
+    files = await readdir(previewDir);
+  } catch {
+    return;
+  }
+
+  const existingFiles = new Set(files);
+  const diskById = new Map();
+
+  for (const file of files) {
+    const match = PREVIEW_FILE_RE.exec(file);
+    if (!match) continue;
+    const [, id, isThumb] = match;
+    const entry = diskById.get(id) ?? {};
+    if (isThumb) {
+      entry.thumb = `${PUBLIC_PREVIEW_PREFIX}${file}`;
+    } else {
+      entry.full = `${PUBLIC_PREVIEW_PREFIX}${file}`;
+    }
+    diskById.set(id, entry);
+  }
+
+  if (diskById.size === 0) return;
+
+  const recipes = await prisma.communityRecipe.findMany({
+    select: { id: true, previewImageUrl: true, previewThumbUrl: true },
+  });
+
+  const hasValidFile = (url) =>
+    typeof url === 'string' &&
+    url.startsWith(PUBLIC_PREVIEW_PREFIX) &&
+    existingFiles.has(url.slice(PUBLIC_PREVIEW_PREFIX.length));
+
+  const updates = [];
+  for (const recipe of recipes) {
+    const disk = diskById.get(recipe.id);
+    if (!disk) continue;
+
+    const nextFull = hasValidFile(recipe.previewImageUrl)
+      ? recipe.previewImageUrl
+      : (disk.full ?? recipe.previewImageUrl);
+    const nextThumb = hasValidFile(recipe.previewThumbUrl)
+      ? recipe.previewThumbUrl
+      : (disk.thumb ?? recipe.previewThumbUrl);
+
+    if (
+      nextFull !== recipe.previewImageUrl ||
+      nextThumb !== recipe.previewThumbUrl
+    ) {
+      updates.push({
+        id: recipe.id,
+        previewImageUrl: nextFull,
+        previewThumbUrl: nextThumb,
+      });
+    }
+  }
+
+  for (let i = 0; i < updates.length; i += BATCH_SIZE) {
+    const batch = updates.slice(i, i + BATCH_SIZE);
+    await prisma.$transaction(
+      batch.map((item) =>
+        prisma.communityRecipe.update({
+          where: { id: item.id },
+          data: {
+            previewImageUrl: item.previewImageUrl,
+            previewThumbUrl: item.previewThumbUrl,
+          },
+        }),
+      ),
+    );
+  }
+
+  if (updates.length > 0) {
+    console.log(
+      `[seed-community] Synced ${updates.length} preview URLs from public/community-previews.`,
+    );
   }
 }
 
