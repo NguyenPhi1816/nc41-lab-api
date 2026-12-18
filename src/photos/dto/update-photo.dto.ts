@@ -17,7 +17,11 @@ import {
 import { FilmParamsDto } from './film-params.dto';
 
 export class UpdatePhotoDto {
-  @ApiPropertyOptional({ example: 'DSCF1024 - Street Edit', minLength: 1, maxLength: 255 })
+  @ApiPropertyOptional({
+    example: 'DSCF1024 - Street Edit',
+    minLength: 1,
+    maxLength: 255,
+  })
   @IsOptional()
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,

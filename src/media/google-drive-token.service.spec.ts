@@ -77,7 +77,8 @@ describe('GoogleDriveTokenService', () => {
         access_token: 'ya29.fresh_access_token',
         refresh_token: '1//0g_permanent_refresh_token',
         expires_in: 3600,
-        scope: 'openid email profile https://www.googleapis.com/auth/drive.file',
+        scope:
+          'openid email profile https://www.googleapis.com/auth/drive.file',
       }),
     );
 
@@ -99,9 +100,7 @@ describe('GoogleDriveTokenService', () => {
   });
 
   it('coalesces concurrent refresh requests and caches the refreshed access token', async () => {
-    const encrypted = service.encryptRefreshToken(
-      '1//0g_stored_refresh_token',
-    );
+    const encrypted = service.encryptRefreshToken('1//0g_stored_refresh_token');
     usersService.findByIdOrThrow.mockResolvedValue({
       id: userId,
       googleRefreshTokenEncrypted: encrypted,

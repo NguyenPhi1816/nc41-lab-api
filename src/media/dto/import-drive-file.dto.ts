@@ -1,19 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import {
-  IsOptional,
-  IsString,
-  MaxLength,
-  MinLength,
-} from 'class-validator';
+import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class ImportDriveFileDto {
   @ApiProperty({
     example: '1AbCdEfGhIjKlMnOpQrStUvWxYz012345',
     minLength: 10,
     maxLength: 128,
-    description:
-      'Google Drive file ID selected by the user via Google Picker',
+    description: 'Google Drive file ID selected by the user via Google Picker',
   })
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,

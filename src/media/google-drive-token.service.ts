@@ -140,7 +140,9 @@ export class GoogleDriveTokenService {
       body: body.toString(),
     });
 
-    const data = (await res.json().catch(() => ({}))) as GoogleTokenEndpointResponse;
+    const data = (await res
+      .json()
+      .catch(() => ({}))) as GoogleTokenEndpointResponse;
     if (!res.ok || !data.access_token) {
       this.logger.warn(
         `Google authorization code exchange failed (${res.status}): ${data.error ?? 'unknown'}`,
@@ -344,7 +346,9 @@ export class GoogleDriveTokenService {
       body: body.toString(),
     });
 
-    const data = (await res.json().catch(() => ({}))) as GoogleTokenEndpointResponse;
+    const data = (await res
+      .json()
+      .catch(() => ({}))) as GoogleTokenEndpointResponse;
     if (!res.ok || !data.access_token) {
       this.logger.warn(
         `Google refresh token grant failed (${res.status}) for user ${userId}: ${data.error ?? 'unknown'}`,
@@ -426,8 +430,6 @@ export class GoogleDriveTokenService {
         'Encryption key is not configured for Google Drive token storage',
       );
     }
-    return Buffer.from(
-      hkdfSync('sha256', rawSecret, HKDF_SALT, HKDF_INFO, 32),
-    );
+    return Buffer.from(hkdfSync('sha256', rawSecret, HKDF_SALT, HKDF_INFO, 32));
   }
 }

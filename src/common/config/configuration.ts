@@ -30,6 +30,11 @@ export interface AppConfig {
   cors: {
     origins: string[];
   };
+  admin: {
+    username: string;
+    password: string;
+    tokenExpiresIn: string;
+  };
 }
 
 let ephemeralAccessSecret: string | null = null;
@@ -112,7 +117,8 @@ export default (): AppConfig => {
   const firebaseConfig = readFirebaseAppletConfig();
   const oauthClientId =
     process.env.GOOGLE_OAUTH_CLIENT_ID?.trim() || firebaseConfig.oAuthClientId;
-  const oauthClientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() || '';
+  const oauthClientSecret =
+    process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() || '';
   const pickerAppId =
     extractNumericProjectNumber(oauthClientId) ||
     firebaseConfig.messagingSenderId;
@@ -148,6 +154,11 @@ export default (): AppConfig => {
     },
     cors: {
       origins,
+    },
+    admin: {
+      username: process.env.ADMIN_USERNAME?.trim() || 'admin',
+      password: process.env.ADMIN_PASSWORD?.trim() || '123123@',
+      tokenExpiresIn: process.env.ADMIN_JWT_EXPIRES_IN?.trim() || '12h',
     },
   };
 };

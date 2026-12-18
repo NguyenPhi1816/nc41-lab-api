@@ -18,7 +18,10 @@ function extractHeaderToken(req: Request): string | undefined {
 }
 
 export const GoogleAccessToken = createParamDecorator(
-  (required: boolean | undefined, ctx: ExecutionContext): string | undefined => {
+  (
+    required: boolean | undefined,
+    ctx: ExecutionContext,
+  ): string | undefined => {
     const req = ctx.switchToHttp().getRequest<Request>();
     const token = extractHeaderToken(req);
     const isRequired = required !== false;

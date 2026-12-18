@@ -8,7 +8,9 @@ export function assertValidDriveFileId(
 ): void {
   const normalized = fileId.trim();
   if (!DRIVE_FILE_ID_REGEX.test(normalized)) {
-    throw new BadRequestException(`${fieldName} is not a valid Google Drive file ID`);
+    throw new BadRequestException(
+      `${fieldName} is not a valid Google Drive file ID`,
+    );
   }
 }
 

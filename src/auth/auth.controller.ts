@@ -169,7 +169,9 @@ export class AuthController {
       'Get authenticated user profile, linked Google Drive folders, and NC41 Lab storage usage',
   })
   @ApiOkResponse({ type: UserResponseDto })
-  async getMe(@CurrentUser() user: AuthenticatedUser): Promise<UserResponseDto> {
+  async getMe(
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<UserResponseDto> {
     return this.authService.getMe(user.id);
   }
 
@@ -200,7 +202,11 @@ export class AuthController {
   }
 
   private setRefreshCookie(res: Response, refreshToken: string): void {
-    res.cookie(REFRESH_COOKIE_NAME, refreshToken, this.getRefreshCookieOptions());
+    res.cookie(
+      REFRESH_COOKIE_NAME,
+      refreshToken,
+      this.getRefreshCookieOptions(),
+    );
   }
 
   private clearRefreshCookie(res: Response): void {

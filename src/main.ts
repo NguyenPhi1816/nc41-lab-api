@@ -5,6 +5,8 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { AppModule } from './app.module';
 import { PrismaExceptionFilter } from './common/filters/prisma-exception.filter';
 
@@ -52,6 +54,10 @@ async function bootstrap(): Promise<void> {
   );
 
   app.useGlobalFilters(new PrismaExceptionFilter());
+
+  const publicDir = join(process.cwd(), 'public');
+  mkdirSync(join(publicDir, 'community-previews'), { recursive: true });
+  app.useStaticAssets(publicDir, { prefix: '/public/' });
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('NC41 Lab API')

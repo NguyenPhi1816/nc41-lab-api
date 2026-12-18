@@ -159,7 +159,7 @@ describe('AuthService (Google Sign-In)', () => {
           aud: 'test-client-id.apps.googleusercontent.com',
           scope: 'openid email profile',
         }),
-    } as Response);
+    });
 
     await expect(
       service.signInWithGoogle({
@@ -178,7 +178,7 @@ describe('AuthService (Google Sign-In)', () => {
             scope:
               'openid email profile https://www.googleapis.com/auth/drive.file',
           }),
-      } as Response)
+      })
       .mockResolvedValueOnce({
         ok: true,
         json: () =>
@@ -189,7 +189,7 @@ describe('AuthService (Google Sign-In)', () => {
             name: baseUser.displayName,
             picture: baseUser.avatarUrl,
           }),
-      } as Response);
+      });
 
     const authResult = await service.signInWithGoogle({
       googleAccessToken: 'ya29.valid_google_token_with_drive_scope',
@@ -236,7 +236,7 @@ describe('AuthService (Google Sign-In)', () => {
             scope:
               'openid email profile https://www.googleapis.com/auth/drive.file',
           }),
-      } as Response)
+      })
       .mockResolvedValueOnce({
         ok: true,
         json: () =>
@@ -247,7 +247,7 @@ describe('AuthService (Google Sign-In)', () => {
             name: baseUser.displayName,
             picture: baseUser.avatarUrl,
           }),
-      } as Response);
+      });
 
     const authResult = await service.signInWithGoogle({
       authorizationCode: '4/0AY0e-g7_sample_gis_code',

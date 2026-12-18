@@ -14,7 +14,10 @@ export class UserResponseDto {
   @ApiProperty({ example: 'Minh Nguyen' })
   displayName!: string;
 
-  @ApiPropertyOptional({ nullable: true, example: 'https://lh3.googleusercontent.com/...' })
+  @ApiPropertyOptional({
+    nullable: true,
+    example: 'https://lh3.googleusercontent.com/...',
+  })
   avatarUrl!: string | null;
 
   @ApiPropertyOptional({ nullable: true })

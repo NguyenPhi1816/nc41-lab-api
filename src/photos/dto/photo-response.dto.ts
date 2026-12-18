@@ -1,5 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import type { FilmStockId, PhotoEdit, PhotoSource, Prisma } from '@prisma/client';
+import type {
+  FilmStockId,
+  PhotoEdit,
+  PhotoSource,
+  Prisma,
+} from '@prisma/client';
 
 export class PhotoEditResponseDto {
   @ApiProperty({ format: 'uuid' })

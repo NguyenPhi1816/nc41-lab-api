@@ -4,7 +4,8 @@ import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class SaveCommunityRecipeDto {
   @ApiPropertyOptional({
-    description: 'Optional custom name for the cloned recipe in the user library',
+    description:
+      'Optional custom name for the cloned recipe in the user library',
     minLength: 1,
     maxLength: 120,
   })

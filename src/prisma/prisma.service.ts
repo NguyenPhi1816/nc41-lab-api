@@ -6,9 +6,7 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
   constructor() {
     super({
       log:
-        process.env.NODE_ENV === 'development'
-          ? ['warn', 'error']
-          : ['error'],
+        process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
     });
   }
 

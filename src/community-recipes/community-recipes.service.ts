@@ -12,7 +12,14 @@ import {
   type Prisma,
 } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { basename, join, resolve, sep } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
+import type {
+  AdminCreateCommunityRecipeDto,
+  AdminQueryCommunityRecipesDto,
+  AdminUpdateCommunityRecipeDto,
+} from '../admin/dto/admin-community-recipe.dto';
 import type { CreateCommunityRecipeDto } from './dto/create-community-recipe.dto';
 import type { PublishCustomRecipeDto } from './dto/publish-custom-recipe.dto';
 import {
@@ -31,6 +38,16 @@ export interface PaginatedCommunityRecipesResponse {
     limit: number;
     total: number;
     totalPages: number;
+  };
+}
+
+export interface AdminCommunityRecipesResponse extends PaginatedCommunityRecipesResponse {
+  stats: {
+    total: number;
+    published: number;
+    pending: number;
+    archived: number;
+    featured: number;
   };
 }
 
@@ -61,41 +78,10 @@ export class CommunityRecipesService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 24;
     const skip = (page - 1) * limit;
-
-    const where: Prisma.CommunityRecipeWhereInput = {
-      status: CommunityRecipeStatus.PUBLISHED,
-    };
-
-    if (query.source) {
-      where.source = query.source;
-    }
-    if (query.filmStock) {
-      where.filmStock = query.filmStock;
-    }
-    if (query.sensor) {
-      where.sensor = { equals: query.sensor, mode: 'insensitive' };
-    }
-    if (query.lighting) {
-      where.lighting = { equals: query.lighting, mode: 'insensitive' };
-    }
-    if (query.tag) {
-      where.tags = { has: query.tag.toLowerCase() };
-    }
-    if (query.featured !== undefined) {
-      where.featured = query.featured;
-    }
-    if (query.q && query.q.length > 0) {
-      const term = query.q;
-      where.OR = [
-        { name: { contains: term, mode: 'insensitive' } },
-        { summary: { contains: term, mode: 'insensitive' } },
-        { authorName: { contains: term, mode: 'insensitive' } },
-        { cameraModel: { contains: term, mode: 'insensitive' } },
-        { tags: { has: term.toLowerCase() } },
-      ];
-    }
-
-    const orderBy = this.buildOrderBy(query.sort ?? CommunityRecipeSort.POPULAR);
+    const where = this.buildWhere(query, CommunityRecipeStatus.PUBLISHED);
+    const orderBy = this.buildOrderBy(
+      query.sort ?? CommunityRecipeSort.POPULAR,
+    );
 
     const [items, total] = await Promise.all([
       this.prisma.communityRecipe.findMany({
@@ -118,39 +104,103 @@ export class CommunityRecipesService {
     };
   }
 
+  async findAllForAdmin(
+    query: AdminQueryCommunityRecipesDto,
+  ): Promise<AdminCommunityRecipesResponse> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 24;
+    const skip = (page - 1) * limit;
+    const where = this.buildWhere(query, query.status);
+    const orderBy = this.buildOrderBy(
+      query.sort ?? CommunityRecipeSort.POPULAR,
+    );
+
+    const [
+      items,
+      total,
+      allCount,
+      publishedCount,
+      pendingCount,
+      archivedCount,
+      featuredCount,
+    ] = await Promise.all([
+      this.prisma.communityRecipe.findMany({
+        where,
+        orderBy,
+        skip,
+        take: limit,
+      }),
+      this.prisma.communityRecipe.count({ where }),
+      this.prisma.communityRecipe.count(),
+      this.prisma.communityRecipe.count({
+        where: { status: CommunityRecipeStatus.PUBLISHED },
+      }),
+      this.prisma.communityRecipe.count({
+        where: { status: CommunityRecipeStatus.PENDING },
+      }),
+      this.prisma.communityRecipe.count({
+        where: { status: CommunityRecipeStatus.ARCHIVED },
+      }),
+      this.prisma.communityRecipe.count({ where: { featured: true } }),
+    ]);
+
+    return {
+      items,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+      },
+      stats: {
+        total: allCount,
+        published: publishedCount,
+        pending: pendingCount,
+        archived: archivedCount,
+        featured: featuredCount,
+      },
+    };
+  }
+
   async getFilters(): Promise<CommunityRecipeFiltersResponse> {
     const publishedWhere: Prisma.CommunityRecipeWhereInput = {
       status: CommunityRecipeStatus.PUBLISHED,
     };
 
-    const [total, sourceGroups, filmStockGroups, sensorGroups, lightingGroups, tagRows] =
-      await Promise.all([
-        this.prisma.communityRecipe.count({ where: publishedWhere }),
-        this.prisma.communityRecipe.groupBy({
-          by: ['source'],
-          where: publishedWhere,
-          _count: { _all: true },
-        }),
-        this.prisma.communityRecipe.groupBy({
-          by: ['filmStock'],
-          where: publishedWhere,
-          _count: { _all: true },
-        }),
-        this.prisma.communityRecipe.groupBy({
-          by: ['sensor'],
-          where: { ...publishedWhere, sensor: { not: null } },
-          _count: { _all: true },
-        }),
-        this.prisma.communityRecipe.groupBy({
-          by: ['lighting'],
-          where: { ...publishedWhere, lighting: { not: null } },
-          _count: { _all: true },
-        }),
-        this.prisma.communityRecipe.findMany({
-          where: publishedWhere,
-          select: { tags: true },
-        }),
-      ]);
+    const [
+      total,
+      sourceGroups,
+      filmStockGroups,
+      sensorGroups,
+      lightingGroups,
+      tagRows,
+    ] = await Promise.all([
+      this.prisma.communityRecipe.count({ where: publishedWhere }),
+      this.prisma.communityRecipe.groupBy({
+        by: ['source'],
+        where: publishedWhere,
+        _count: { _all: true },
+      }),
+      this.prisma.communityRecipe.groupBy({
+        by: ['filmStock'],
+        where: publishedWhere,
+        _count: { _all: true },
+      }),
+      this.prisma.communityRecipe.groupBy({
+        by: ['sensor'],
+        where: { ...publishedWhere, sensor: { not: null } },
+        _count: { _all: true },
+      }),
+      this.prisma.communityRecipe.groupBy({
+        by: ['lighting'],
+        where: { ...publishedWhere, lighting: { not: null } },
+        _count: { _all: true },
+      }),
+      this.prisma.communityRecipe.findMany({
+        where: publishedWhere,
+        select: { tags: true },
+      }),
+    ]);
 
     const tagCounts = new Map<string, number>();
     for (const row of tagRows) {
@@ -172,7 +222,9 @@ export class CommunityRecipesService {
         .map((g) => ({ value: g.sensor, count: g._count._all }))
         .sort((a, b) => b.count - a.count),
       lightings: lightingGroups
-        .filter((g): g is typeof g & { lighting: string } => g.lighting !== null)
+        .filter(
+          (g): g is typeof g & { lighting: string } => g.lighting !== null,
+        )
         .map((g) => ({ value: g.lighting, count: g._count._all }))
         .sort((a, b) => b.count - a.count),
       tags: [...tagCounts.entries()]
@@ -200,7 +252,9 @@ export class CommunityRecipesService {
     return recipe;
   }
 
-  async listSavedIds(userId: string): Promise<{ communityRecipeIds: string[] }> {
+  async listSavedIds(
+    userId: string,
+  ): Promise<{ communityRecipeIds: string[] }> {
     const saves = await this.prisma.communityRecipeSave.findMany({
       where: { userId },
       select: { communityRecipeId: true },
@@ -419,13 +473,275 @@ export class CommunityRecipesService {
     });
   }
 
+  async createAsAdmin(
+    dto: AdminCreateCommunityRecipeDto,
+  ): Promise<CommunityRecipe> {
+    if (dto.sourceUrl) {
+      this.validateSafeExternalUrl(dto.sourceUrl);
+    }
+
+    const slug = this.generateUniqueSlug(dto.name);
+    const source = dto.source ?? CommunityRecipeSource.COMMUNITY;
+    const defaultSourceName =
+      source === CommunityRecipeSource.FUJIXWEEKLY
+        ? 'Fujifilm X Weekly'
+        : source === CommunityRecipeSource.FUJISTYLE
+          ? 'FUJISTYLE'
+          : 'NC41 Community';
+    const authorName = dto.authorName ?? 'NC41 Admin';
+    const status = dto.status ?? CommunityRecipeStatus.PUBLISHED;
+
+    return this.prisma.communityRecipe.create({
+      data: {
+        slug,
+        name: dto.name,
+        summary:
+          dto.summary ??
+          `${dto.filmStock} community recipe curated by ${authorName}.`,
+        source,
+        sourceName: dto.sourceName || defaultSourceName,
+        sourceUrl: dto.sourceUrl ?? null,
+        externalKey: slug,
+        authorName,
+        sensor: dto.sensor ?? null,
+        cameraModel: dto.cameraModel ?? null,
+        tags: this.normalizeTags(dto.tags),
+        lighting: dto.lighting ?? 'All-Day',
+        featured: dto.featured ?? false,
+        status,
+        filmStock: dto.filmStock,
+        includeExposure: dto.includeExposure ?? false,
+        exposureEv: dto.exposureEv ?? 0,
+        dynamicRange: dto.dynamicRange,
+        highlightTone: dto.highlightTone ?? 0,
+        shadowTone: dto.shadowTone ?? 0,
+        color: dto.color ?? 0,
+        colorChromeEffect: dto.colorChromeEffect,
+        colorChromeBlue: dto.colorChromeBlue,
+        wbMode: dto.wbMode,
+        wbKelvin: dto.wbKelvin ?? 5500,
+        wbShiftRed: dto.wbShiftRed ?? 0,
+        wbShiftBlue: dto.wbShiftBlue ?? 0,
+        clarity: dto.clarity ?? 0,
+        sharpness: dto.sharpness ?? 0,
+        noiseReduction: dto.noiseReduction ?? 0,
+        grain: dto.grain,
+        grainSize: dto.grainSize,
+        sourceDynamicRangeLabel: dto.sourceDynamicRangeLabel ?? null,
+        sourceWbLabel: dto.sourceWbLabel ?? null,
+        sourceExposureNote: dto.sourceExposureNote ?? null,
+        sourceIsoNote: dto.sourceIsoNote ?? null,
+        sourceLikesCount: dto.sourceLikesCount ?? 0,
+        publishedAt:
+          status === CommunityRecipeStatus.PUBLISHED ? new Date() : null,
+      },
+    });
+  }
+
+  async updateAsAdmin(
+    id: string,
+    dto: AdminUpdateCommunityRecipeDto,
+  ): Promise<CommunityRecipe> {
+    const existing = await this.prisma.communityRecipe.findUnique({
+      where: { id },
+    });
+    if (!existing) {
+      throw new NotFoundException('Community recipe not found');
+    }
+
+    if (dto.sourceUrl) {
+      this.validateSafeExternalUrl(dto.sourceUrl);
+    }
+
+    const nextStatus = dto.status ?? existing.status;
+
+    return this.prisma.communityRecipe.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.summary !== undefined ? { summary: dto.summary } : {}),
+        ...(dto.source !== undefined ? { source: dto.source } : {}),
+        ...(dto.sourceName !== undefined ? { sourceName: dto.sourceName } : {}),
+        ...(dto.sourceUrl !== undefined
+          ? { sourceUrl: dto.sourceUrl || null }
+          : {}),
+        ...(dto.authorName !== undefined ? { authorName: dto.authorName } : {}),
+        ...(dto.sensor !== undefined ? { sensor: dto.sensor || null } : {}),
+        ...(dto.cameraModel !== undefined
+          ? { cameraModel: dto.cameraModel || null }
+          : {}),
+        ...(dto.tags !== undefined
+          ? { tags: this.normalizeTags(dto.tags) }
+          : {}),
+        ...(dto.lighting !== undefined
+          ? { lighting: dto.lighting || null }
+          : {}),
+        ...(dto.featured !== undefined ? { featured: dto.featured } : {}),
+        ...(dto.status !== undefined
+          ? {
+              status: nextStatus,
+              publishedAt:
+                nextStatus === CommunityRecipeStatus.PUBLISHED &&
+                !existing.publishedAt
+                  ? new Date()
+                  : existing.publishedAt,
+            }
+          : {}),
+        ...(dto.filmStock !== undefined ? { filmStock: dto.filmStock } : {}),
+        ...(dto.includeExposure !== undefined
+          ? { includeExposure: dto.includeExposure }
+          : {}),
+        ...(dto.exposureEv !== undefined ? { exposureEv: dto.exposureEv } : {}),
+        ...(dto.dynamicRange !== undefined
+          ? { dynamicRange: dto.dynamicRange }
+          : {}),
+        ...(dto.highlightTone !== undefined
+          ? { highlightTone: dto.highlightTone }
+          : {}),
+        ...(dto.shadowTone !== undefined ? { shadowTone: dto.shadowTone } : {}),
+        ...(dto.color !== undefined ? { color: dto.color } : {}),
+        ...(dto.colorChromeEffect !== undefined
+          ? { colorChromeEffect: dto.colorChromeEffect }
+          : {}),
+        ...(dto.colorChromeBlue !== undefined
+          ? { colorChromeBlue: dto.colorChromeBlue }
+          : {}),
+        ...(dto.wbMode !== undefined ? { wbMode: dto.wbMode } : {}),
+        ...(dto.wbKelvin !== undefined ? { wbKelvin: dto.wbKelvin } : {}),
+        ...(dto.wbShiftRed !== undefined ? { wbShiftRed: dto.wbShiftRed } : {}),
+        ...(dto.wbShiftBlue !== undefined
+          ? { wbShiftBlue: dto.wbShiftBlue }
+          : {}),
+        ...(dto.clarity !== undefined ? { clarity: dto.clarity } : {}),
+        ...(dto.sharpness !== undefined ? { sharpness: dto.sharpness } : {}),
+        ...(dto.noiseReduction !== undefined
+          ? { noiseReduction: dto.noiseReduction }
+          : {}),
+        ...(dto.grain !== undefined ? { grain: dto.grain } : {}),
+        ...(dto.grainSize !== undefined ? { grainSize: dto.grainSize } : {}),
+        ...(dto.sourceDynamicRangeLabel !== undefined
+          ? { sourceDynamicRangeLabel: dto.sourceDynamicRangeLabel || null }
+          : {}),
+        ...(dto.sourceWbLabel !== undefined
+          ? { sourceWbLabel: dto.sourceWbLabel || null }
+          : {}),
+        ...(dto.sourceExposureNote !== undefined
+          ? { sourceExposureNote: dto.sourceExposureNote || null }
+          : {}),
+        ...(dto.sourceIsoNote !== undefined
+          ? { sourceIsoNote: dto.sourceIsoNote || null }
+          : {}),
+        ...(dto.sourceLikesCount !== undefined
+          ? { sourceLikesCount: dto.sourceLikesCount }
+          : {}),
+        ...(dto.previewImageUrl !== undefined
+          ? { previewImageUrl: dto.previewImageUrl || null }
+          : {}),
+        ...(dto.previewThumbUrl !== undefined
+          ? { previewThumbUrl: dto.previewThumbUrl || null }
+          : {}),
+      },
+    });
+  }
+
+  async savePreviewImageAsAdmin(
+    id: string,
+    fileBuffer: Buffer,
+    thumbBuffer?: Buffer,
+  ): Promise<{
+    id: string;
+    previewImageUrl: string;
+    previewThumbUrl: string | null;
+  }> {
+    const existing = await this.prisma.communityRecipe.findUnique({
+      where: { id },
+      select: { id: true, previewImageUrl: true, previewThumbUrl: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Community recipe not found');
+    }
+
+    const ext = this.detectImageExtension(fileBuffer);
+    if (!ext) {
+      throw new BadRequestException(
+        'Preview image must be a valid JPEG, PNG, or WebP file',
+      );
+    }
+
+    let thumbExt: 'jpg' | 'png' | 'webp' | null = null;
+    if (thumbBuffer && thumbBuffer.length > 0) {
+      thumbExt = this.detectImageExtension(thumbBuffer);
+      if (!thumbExt) {
+        throw new BadRequestException(
+          'Thumbnail image must be a valid JPEG, PNG, or WebP file',
+        );
+      }
+    }
+
+    const previewDir = resolve(process.cwd(), 'public', 'community-previews');
+    await mkdir(previewDir, { recursive: true });
+
+    const versionSuffix = randomBytes(4).toString('hex');
+    const fileName = `${existing.id}-${versionSuffix}.${ext}`;
+    const targetPath = join(previewDir, fileName);
+    await writeFile(targetPath, fileBuffer);
+
+    let thumbFileName: string | undefined;
+    let previewThumbUrl: string | null = null;
+    if (thumbBuffer && thumbExt) {
+      thumbFileName = `${existing.id}-${versionSuffix}-thumb.${thumbExt}`;
+      await writeFile(join(previewDir, thumbFileName), thumbBuffer);
+      previewThumbUrl = `/public/community-previews/${thumbFileName}`;
+    }
+
+    const previewImageUrl = `/public/community-previews/${fileName}`;
+    await this.prisma.communityRecipe.update({
+      where: { id: existing.id },
+      data: { previewImageUrl, previewThumbUrl },
+    });
+
+    const keepNames = new Set<string>([
+      fileName,
+      ...(thumbFileName ? [thumbFileName] : []),
+    ]);
+    await Promise.all([
+      this.deleteLocalPreviewFile(existing.previewImageUrl, keepNames),
+      this.deleteLocalPreviewFile(existing.previewThumbUrl, keepNames),
+    ]);
+
+    return { id: existing.id, previewImageUrl, previewThumbUrl };
+  }
+
+  async removeAsAdmin(id: string): Promise<{ deleted: true; id: string }> {
+    const existing = await this.prisma.communityRecipe.findUnique({
+      where: { id },
+      select: { id: true, previewImageUrl: true, previewThumbUrl: true },
+    });
+
+    if (!existing) {
+      throw new NotFoundException('Community recipe not found');
+    }
+
+    await this.prisma.communityRecipe.delete({ where: { id: existing.id } });
+    await Promise.all([
+      this.deleteLocalPreviewFile(existing.previewImageUrl),
+      this.deleteLocalPreviewFile(existing.previewThumbUrl),
+    ]);
+    return { deleted: true, id: existing.id };
+  }
+
   async removeOwn(
     userId: string,
     id: string,
   ): Promise<{ deleted: true; id: string }> {
     const existing = await this.prisma.communityRecipe.findUnique({
       where: { id },
-      select: { id: true, submittedByUserId: true },
+      select: {
+        id: true,
+        submittedByUserId: true,
+        previewImageUrl: true,
+        previewThumbUrl: true,
+      },
     });
 
     if (!existing) {
@@ -438,7 +754,50 @@ export class CommunityRecipesService {
     }
 
     await this.prisma.communityRecipe.delete({ where: { id: existing.id } });
+    await Promise.all([
+      this.deleteLocalPreviewFile(existing.previewImageUrl),
+      this.deleteLocalPreviewFile(existing.previewThumbUrl),
+    ]);
     return { deleted: true, id: existing.id };
+  }
+
+  private buildWhere(
+    query: QueryCommunityRecipesDto,
+    status?: CommunityRecipeStatus,
+  ): Prisma.CommunityRecipeWhereInput {
+    const where: Prisma.CommunityRecipeWhereInput = {};
+    if (status) {
+      where.status = status;
+    }
+    if (query.source) {
+      where.source = query.source;
+    }
+    if (query.filmStock) {
+      where.filmStock = query.filmStock;
+    }
+    if (query.sensor) {
+      where.sensor = { equals: query.sensor, mode: 'insensitive' };
+    }
+    if (query.lighting) {
+      where.lighting = { equals: query.lighting, mode: 'insensitive' };
+    }
+    if (query.tag) {
+      where.tags = { has: query.tag.toLowerCase() };
+    }
+    if (query.featured !== undefined) {
+      where.featured = query.featured;
+    }
+    if (query.q && query.q.length > 0) {
+      const term = query.q;
+      where.OR = [
+        { name: { contains: term, mode: 'insensitive' } },
+        { summary: { contains: term, mode: 'insensitive' } },
+        { authorName: { contains: term, mode: 'insensitive' } },
+        { cameraModel: { contains: term, mode: 'insensitive' } },
+        { tags: { has: term.toLowerCase() } },
+      ];
+    }
+    return where;
   }
 
   private buildOrderBy(
@@ -483,10 +842,52 @@ export class CommunityRecipesService {
 
   private normalizeTags(tags?: string[]): string[] {
     if (!tags || tags.length === 0) return [];
-    return [...new Set(tags.map((t) => t.trim().toLowerCase()).filter(Boolean))].slice(
-      0,
-      8,
-    );
+    return [
+      ...new Set(tags.map((t) => t.trim().toLowerCase()).filter(Boolean)),
+    ].slice(0, 8);
+  }
+
+  private detectImageExtension(buffer: Buffer): 'jpg' | 'png' | 'webp' | null {
+    if (!buffer || buffer.length < 12) return null;
+    if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+      return 'jpg';
+    }
+    if (
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47
+    ) {
+      return 'png';
+    }
+    if (
+      buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+    ) {
+      return 'webp';
+    }
+    return null;
+  }
+
+  private async deleteLocalPreviewFile(
+    previewUrl: string | null | undefined,
+    keepFileNames?: Set<string>,
+  ): Promise<void> {
+    if (!previewUrl || !previewUrl.startsWith('/public/community-previews/')) {
+      return;
+    }
+    const name = basename(previewUrl);
+    if (!name || keepFileNames?.has(name)) return;
+
+    const previewDir = resolve(process.cwd(), 'public', 'community-previews');
+    const candidate = resolve(previewDir, name);
+    if (!candidate.startsWith(previewDir + sep)) return;
+
+    try {
+      await unlink(candidate);
+    } catch {
+      // Ignore missing or already-removed file
+    }
   }
 
   private validateSafeExternalUrl(rawUrl: string): void {

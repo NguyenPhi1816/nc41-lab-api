@@ -3,7 +3,8 @@ import { IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class LogoutDto {
   @ApiPropertyOptional({
-    description: 'Refresh token to revoke (optional when sent via HttpOnly cookie)',
+    description:
+      'Refresh token to revoke (optional when sent via HttpOnly cookie)',
   })
   @IsOptional()
   @IsString()

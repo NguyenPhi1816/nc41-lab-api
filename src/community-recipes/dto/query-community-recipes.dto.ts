@@ -55,7 +55,8 @@ export class QueryCommunityRecipesDto {
   sensor?: string;
 
   @ApiPropertyOptional({
-    description: 'Filter by recommended lighting (e.g. Daylight, Golden Hour, Night, All-Day)',
+    description:
+      'Filter by recommended lighting (e.g. Daylight, Golden Hour, Night, All-Day)',
     maxLength: 40,
   })
   @IsOptional()

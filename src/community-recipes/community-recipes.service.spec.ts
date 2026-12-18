@@ -57,6 +57,8 @@ function buildCommunityRecipeFixture(overrides: Record<string, unknown> = {}) {
     sourceWbLabel: 'Daylight',
     sourceExposureNote: '+1/3 to +2/3',
     sourceIsoNote: 'Auto up to 6400',
+    previewImageUrl: null,
+    previewThumbUrl: null,
     sourceLikesCount: 1500,
     saveCount: 10,
     publishedAt: new Date('2024-05-01T00:00:00.000Z'),
@@ -250,5 +252,20 @@ describe('CommunityRecipesService', () => {
         {},
       ),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  it('rejects non-image buffers when saving preview images as admin', async () => {
+    prisma.communityRecipe.findUnique.mockResolvedValue({
+      id: '11111111-1111-4111-8111-111111111111',
+      previewImageUrl: null,
+      previewThumbUrl: null,
+    });
+
+    await expect(
+      service.savePreviewImageAsAdmin(
+        '11111111-1111-4111-8111-111111111111',
+        Buffer.from('not-an-image-buffer'),
+      ),
+    ).rejects.toThrow(BadRequestException);
   });
 });

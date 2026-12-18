@@ -43,7 +43,10 @@ export class RecipesService {
     });
   }
 
-  async remove(userId: string, id: string): Promise<{ deleted: true; id: string }> {
+  async remove(
+    userId: string,
+    id: string,
+  ): Promise<{ deleted: true; id: string }> {
     const existing = await this.prisma.customRecipe.findFirst({
       where: { id, userId },
     });

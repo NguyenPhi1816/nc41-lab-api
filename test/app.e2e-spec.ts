@@ -25,15 +25,12 @@ describe('NC41 Lab API (e2e)', () => {
   });
 
   it('/ (GET) returns API metadata', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect({
-        service: 'NC41 Lab API',
-        version: '1.0.0',
-        docs: '/api/docs',
-        health: '/api/v1/health',
-      });
+    return request(app.getHttpServer()).get('/').expect(200).expect({
+      service: 'NC41 Lab API',
+      version: '1.0.0',
+      docs: '/api/docs',
+      health: '/api/v1/health',
+    });
   });
 
   it('/api/v1/auth/google/config (GET) exposes non-sensitive Google OAuth scopes for Drive & Google Picker', () => {

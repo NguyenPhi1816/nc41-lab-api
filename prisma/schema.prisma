@@ -183,6 +183,8 @@ model CommunityRecipe {
   sourceWbLabel           String?
   sourceExposureNote      String?
   sourceIsoNote           String?
+  previewImageUrl         String?
+  previewThumbUrl         String?
   sourceLikesCount        Int                   @default(0)
   saveCount               Int                   @default(0)
   publishedAt             DateTime?

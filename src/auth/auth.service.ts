@@ -260,8 +260,7 @@ export class AuthService {
   }
 
   getRefreshTtlMs(): number {
-    const raw =
-      this.configService.get<string>('jwt.refreshExpiresIn') ?? '30d';
+    const raw = this.configService.get<string>('jwt.refreshExpiresIn') ?? '30d';
     return parseDurationToMs(raw, DEFAULT_REFRESH_TTL_MS);
   }
 
@@ -401,12 +400,10 @@ export class AuthService {
     tokenHash: string;
     expiresAt: Date;
   }> {
-    const accessSecret = this.configService.getOrThrow<string>(
-      'jwt.accessSecret',
-    );
-    const refreshSecret = this.configService.getOrThrow<string>(
-      'jwt.refreshSecret',
-    );
+    const accessSecret =
+      this.configService.getOrThrow<string>('jwt.accessSecret');
+    const refreshSecret =
+      this.configService.getOrThrow<string>('jwt.refreshSecret');
     const accessExpiresIn =
       this.configService.get<string>('jwt.accessExpiresIn') ?? '15m';
     const refreshExpiresIn =
@@ -455,9 +452,8 @@ export class AuthService {
   }
 
   private async verifyRefreshToken(token: string): Promise<JwtRefreshPayload> {
-    const refreshSecret = this.configService.getOrThrow<string>(
-      'jwt.refreshSecret',
-    );
+    const refreshSecret =
+      this.configService.getOrThrow<string>('jwt.refreshSecret');
 
     try {
       const payload = await this.jwtService.verifyAsync<JwtRefreshPayload>(

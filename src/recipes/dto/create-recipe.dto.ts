@@ -22,7 +22,11 @@ import {
 } from 'class-validator';
 
 export class CreateRecipeDto {
-  @ApiProperty({ example: 'Kodak Portra 400 Warm', minLength: 1, maxLength: 120 })
+  @ApiProperty({
+    example: 'Kodak Portra 400 Warm',
+    minLength: 1,
+    maxLength: 120,
+  })
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
   )

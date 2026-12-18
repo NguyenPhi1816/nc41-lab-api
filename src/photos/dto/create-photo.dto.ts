@@ -26,7 +26,10 @@ export class CreatePhotoDto {
   @MaxLength(255)
   displayName!: string;
 
-  @ApiPropertyOptional({ example: '35mm · f/2 · 1/250s · ISO 400', default: '' })
+  @ApiPropertyOptional({
+    example: '35mm · f/2 · 1/250s · ISO 400',
+    default: '',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(500)

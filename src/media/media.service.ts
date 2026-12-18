@@ -479,7 +479,9 @@ export class MediaService {
           error instanceof BadRequestException ||
           error instanceof NotFoundException
         ) {
-          throw new NotFoundException('File not found in your NC41 Lab library');
+          throw new NotFoundException(
+            'File not found in your NC41 Lab library',
+          );
         }
         throw error;
       }
@@ -781,7 +783,10 @@ export class MediaService {
         if (!name) return false;
         const lastDot = name.lastIndexOf('.');
         if (lastDot <= 0 || lastDot === name.length - 1) return false;
-        const ext = name.slice(lastDot + 1).trim().toLowerCase();
+        const ext = name
+          .slice(lastDot + 1)
+          .trim()
+          .toLowerCase();
         return ALLOWED_PHOTO_EXTENSIONS.has(ext);
       });
       if (hasSupportedExt) {
@@ -796,7 +801,9 @@ export class MediaService {
 
   private sanitizeFileName(rawName: string): string {
     const withoutControlChars = Array.from(rawName)
-      .map((ch) => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? '_' : ch))
+      .map((ch) =>
+        ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? '_' : ch,
+      )
       .join('');
     const cleaned = withoutControlChars
       .replace(/[/\\:*?"<>|]/g, '_')

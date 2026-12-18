@@ -59,7 +59,9 @@ export class PhotosController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get a single photo edit owned by the current user' })
+  @ApiOperation({
+    summary: 'Get a single photo edit owned by the current user',
+  })
   @ApiOkResponse({ type: PhotoEditResponseDto })
   async findOne(
     @CurrentUser() user: AuthenticatedUser,
@@ -85,11 +87,10 @@ export class PhotosController {
     @Body() dto: CreatePhotoDto,
     @GoogleAccessToken(false) googleAccessToken?: string,
   ): Promise<PhotoEditResponseDto> {
-    const token =
-      await this.googleDriveTokenService.resolveOptionalAccessToken(
-        user.id,
-        googleAccessToken,
-      );
+    const token = await this.googleDriveTokenService.resolveOptionalAccessToken(
+      user.id,
+      googleAccessToken,
+    );
     return this.photosService.create(user.id, dto, token);
   }
 
@@ -111,11 +112,10 @@ export class PhotosController {
     @Body() dto: UpdatePhotoDto,
     @GoogleAccessToken(false) googleAccessToken?: string,
   ): Promise<PhotoEditResponseDto> {
-    const token =
-      await this.googleDriveTokenService.resolveOptionalAccessToken(
-        user.id,
-        googleAccessToken,
-      );
+    const token = await this.googleDriveTokenService.resolveOptionalAccessToken(
+      user.id,
+      googleAccessToken,
+    );
     return this.photosService.update(user.id, id, dto, token);
   }
 

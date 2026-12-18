@@ -37,7 +37,9 @@ export class RecipesController {
   @Get()
   @ApiOperation({ summary: 'List all custom film recipes of the current user' })
   @ApiOkResponse({ description: 'Custom recipes ordered newest first' })
-  async findAll(@CurrentUser() user: AuthenticatedUser): Promise<CustomRecipe[]> {
+  async findAll(
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<CustomRecipe[]> {
     return this.recipesService.findAllByUser(user.id);
   }
 

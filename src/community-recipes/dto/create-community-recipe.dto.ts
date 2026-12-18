@@ -13,7 +13,8 @@ import { CreateRecipeDto } from '../../recipes/dto/create-recipe.dto';
 
 export class CreateCommunityRecipeDto extends CreateRecipeDto {
   @ApiPropertyOptional({
-    example: 'Warm everyday film look inspired by classic daylight negative stocks.',
+    example:
+      'Warm everyday film look inspired by classic daylight negative stocks.',
     maxLength: 300,
   })
   @IsOptional()
@@ -25,7 +26,8 @@ export class CreateCommunityRecipeDto extends CreateRecipeDto {
   summary?: string;
 
   @ApiPropertyOptional({
-    description: 'Original creator or photographer credit (defaults to signed-in user displayName)',
+    description:
+      'Original creator or photographer credit (defaults to signed-in user displayName)',
     maxLength: 80,
   })
   @IsOptional()

@@ -46,7 +46,9 @@ export class CommunityRecipesController {
     summary:
       'Browse public community film recipes aggregated from Fujifilm X Weekly, FUJISTYLE, and NC41 users',
   })
-  @ApiOkResponse({ description: 'Paginated list of published community recipes' })
+  @ApiOkResponse({
+    description: 'Paginated list of published community recipes',
+  })
   async findAll(
     @Query() query: QueryCommunityRecipesDto,
   ): Promise<PaginatedCommunityRecipesResponse> {
@@ -79,16 +81,15 @@ export class CommunityRecipesController {
 
   @Get(':idOrSlug')
   @ApiOperation({
-    summary: 'Get details of a single published community recipe by UUID or slug',
+    summary:
+      'Get details of a single published community recipe by UUID or slug',
   })
   @ApiParam({
     name: 'idOrSlug',
     description: 'Community recipe UUID or unique slug',
   })
   @ApiOkResponse({ description: 'Published community recipe detail' })
-  async findOne(
-    @Param('idOrSlug') idOrSlug: string,
-  ): Promise<CommunityRecipe> {
+  async findOne(@Param('idOrSlug') idOrSlug: string): Promise<CommunityRecipe> {
     return this.communityRecipesService.findOne(idOrSlug);
   }
 
