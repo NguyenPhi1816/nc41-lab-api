@@ -75,6 +75,20 @@ describe('PhotosService (Google Drive)', () => {
     );
   });
 
+  it('rejects non-RAW files on create', async () => {
+    await expect(
+      service.create(userId, {
+        displayName: 'Street.JPG',
+        filmStock: FilmStockId.CLASSIC_CHROME,
+        params: { clarity: 0 },
+        originalDriveFileId: '1ValidDriveFileId123456789',
+        originalFileName: 'Street.JPG',
+        originalMimeType: 'image/jpeg',
+        originalSizeBytes: 1000,
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
   it('rejects malformed Google Drive file ID on create', async () => {
     await expect(
       service.create(userId, {
@@ -99,7 +113,7 @@ describe('PhotosService (Google Drive)', () => {
     const existing = {
       id: photoId,
       userId,
-      displayName: 'Street.JPG',
+      displayName: 'Street.RAF',
       exifSummary: '35mm',
       megapixelsText: '26 MP',
       filmStock: FilmStockId.PROVIA,
@@ -107,8 +121,8 @@ describe('PhotosService (Google Drive)', () => {
       activeRecipeId: null,
       source: PhotoSource.IMPORTED,
       originalDriveFileId: '1OriginalDriveFileId12345',
-      originalFileName: 'Street.JPG',
-      originalMimeType: 'image/jpeg',
+      originalFileName: 'Street.RAF',
+      originalMimeType: 'image/x-fuji-raf',
       originalSizeBytes: 500_000n,
       thumbnailDriveFileId: '1OldThumbDriveFileId12345',
       thumbnailMimeType: 'image/jpeg',
@@ -159,12 +173,12 @@ describe('PhotosService (Google Drive)', () => {
 
     const validated = (await pipe.transform(
       {
-        displayName: 'DSCF0790.JPG',
+        displayName: 'DSCF0790.RAF',
         filmStock: FilmStockId.CLASSIC_NEG,
         source: PhotoSource.IMPORTED,
         originalDriveFileId: '1CopiedOriginalDriveFileId123',
-        originalFileName: 'DSCF0790.JPG',
-        originalMimeType: 'image/jpeg',
+        originalFileName: 'DSCF0790.RAF',
+        originalMimeType: 'image/x-fuji-raf',
         originalSizeBytes: 8_200_000,
         params: {
           exposure: 0,

@@ -11,6 +11,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Readable } from 'node:stream';
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
+import { assertSupportedRawFile } from '../common/utils/raw-file.util';
 import { assertValidDriveFileId } from '../common/utils/url-validation.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from '../users/users.service';
@@ -31,46 +32,6 @@ const FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
 const SHORTCUT_MIME_TYPE = 'application/vnd.google-apps.shortcut';
 const GOOGLE_APPS_MIME_PREFIX = 'application/vnd.google-apps.';
 const MAX_IMPORT_FILE_SIZE_BYTES = 250 * 1024 * 1024; // 250 MB
-
-const ALLOWED_PHOTO_EXTENSIONS = new Set([
-  'jpg',
-  'jpeg',
-  'png',
-  'webp',
-  'heic',
-  'heif',
-  'tif',
-  'tiff',
-  'avif',
-  'gif',
-  'bmp',
-  'raf',
-  'dng',
-  'arw',
-  'cr2',
-  'cr3',
-  'crw',
-  'nef',
-  'nrw',
-  'orf',
-  'rw2',
-  'pef',
-  'srw',
-  'raw',
-  '3fr',
-  'iiq',
-  'x3f',
-  'gpr',
-  'sr2',
-  'srf',
-  'kdc',
-  'dcr',
-  'mrw',
-  'erf',
-  'mef',
-  'mos',
-  'rwz',
-]);
 
 interface DriveFileMetadata {
   id: string;
@@ -207,6 +168,9 @@ export class MediaService {
     requestOrigin?: string,
   ): Promise<UploadSessionResponseDto> {
     const safeFileName = this.sanitizeFileName(dto.fileName);
+    if (dto.purpose === 'original') {
+      assertSupportedRawFile(dto.mimeType, [safeFileName]);
+    }
     const [folders, quota] = await Promise.all([
       this.ensureUserFolders(userId, googleAccessToken),
       this.getDriveQuota(userId, googleAccessToken),
@@ -296,8 +260,8 @@ export class MediaService {
       );
     }
 
-    const candidateName = dto.fileName || sourceFile.name || 'imported-photo';
-    this.assertSupportedPhotoFile(rawMimeType, sourceFile.name, dto.fileName);
+    const candidateName = dto.fileName || sourceFile.name || 'imported-raw';
+    assertSupportedRawFile(rawMimeType, [sourceFile.name, dto.fileName]);
 
     if (sourceFile.capabilities?.canCopy === false) {
       throw new ForbiddenException(
@@ -758,45 +722,6 @@ export class MediaService {
     }
 
     return { sourceFile: firstFile, effectiveSourceFileId: sourceFileId };
-  }
-
-  private assertSupportedPhotoFile(
-    normalizedMimeType: string,
-    sourceName?: string,
-    requestedName?: string,
-  ): void {
-    if (normalizedMimeType === 'image/svg+xml') {
-      throw new BadRequestException(
-        'SVG files are not supported for photo import',
-      );
-    }
-
-    if (normalizedMimeType.startsWith('image/')) {
-      return;
-    }
-
-    const isGenericBinary =
-      normalizedMimeType === '' ||
-      normalizedMimeType === 'application/octet-stream';
-    if (isGenericBinary) {
-      const hasSupportedExt = [sourceName, requestedName].some((name) => {
-        if (!name) return false;
-        const lastDot = name.lastIndexOf('.');
-        if (lastDot <= 0 || lastDot === name.length - 1) return false;
-        const ext = name
-          .slice(lastDot + 1)
-          .trim()
-          .toLowerCase();
-        return ALLOWED_PHOTO_EXTENSIONS.has(ext);
-      });
-      if (hasSupportedExt) {
-        return;
-      }
-    }
-
-    throw new BadRequestException(
-      'Only image and camera RAW files can be imported from Google Drive',
-    );
   }
 
   private sanitizeFileName(rawName: string): string {

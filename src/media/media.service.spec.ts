@@ -123,7 +123,7 @@ describe('MediaService (Google Drive Picker Import)', () => {
     fetchSpy.mockRestore();
   });
 
-  it('copies a picked Drive image into NC41 Lab/originals with appProperties', async () => {
+  it('copies a picked Drive RAW file into NC41 Lab/originals with appProperties', async () => {
     const sourceFileId = '1PickedSourceFileId12345';
     const copiedFileId = '1CopiedOriginalId6789012';
     const commonHandler = createFolderAndQuotaMock();
@@ -150,8 +150,8 @@ describe('MediaService (Google Drive Picker Import)', () => {
         return Promise.resolve(
           mockJsonResponse({
             id: copiedFileId,
-            name: 'Tokyo_Night.JPG',
-            mimeType: 'image/jpeg',
+            name: 'Tokyo_Night.DNG',
+            mimeType: 'image/x-adobe-dng',
             size: '4500000',
             parents: [baseUser.driveOriginalsFolderId],
             appProperties: capturedCopyBody.appProperties,
@@ -163,8 +163,8 @@ describe('MediaService (Google Drive Picker Import)', () => {
         return Promise.resolve(
           mockJsonResponse({
             id: sourceFileId,
-            name: 'Tokyo_Night.JPG',
-            mimeType: 'image/jpeg',
+            name: 'Tokyo_Night.DNG',
+            mimeType: 'image/x-adobe-dng',
             size: '4500000',
             trashed: false,
             capabilities: { canCopy: true },
@@ -183,14 +183,14 @@ describe('MediaService (Google Drive Picker Import)', () => {
       driveFileId: copiedFileId,
       sourceFileId,
       folderId: baseUser.driveOriginalsFolderId,
-      fileName: 'Tokyo_Night.JPG',
-      mimeType: 'image/jpeg',
+      fileName: 'Tokyo_Night.DNG',
+      mimeType: 'image/x-adobe-dng',
       fileSizeBytes: 4500000,
       downloadPath: `/api/v1/media/drive/files/${copiedFileId}`,
     });
 
     expect(capturedCopyBody).toEqual({
-      name: 'Tokyo_Night.JPG',
+      name: 'Tokyo_Night.DNG',
       parents: [baseUser.driveOriginalsFolderId],
       appProperties: {
         app: 'nc41-lab',
@@ -246,7 +246,7 @@ describe('MediaService (Google Drive Picker Import)', () => {
     expect(result.fileSizeBytes).toBe(32505856);
   });
 
-  it('resolves a Google Drive shortcut before copying the target photo', async () => {
+  it('resolves a Google Drive shortcut before copying the target RAW file', async () => {
     const shortcutId = '1ShortcutDriveFileId1234';
     const targetFileId = '1TargetImageDriveId56789';
     const copiedFileId = '1CopiedFromTargetId11111';
@@ -267,7 +267,7 @@ describe('MediaService (Google Drive Picker Import)', () => {
             trashed: false,
             shortcutDetails: {
               targetId: targetFileId,
-              targetMimeType: 'image/png',
+              targetMimeType: 'image/x-adobe-dng',
             },
           }),
         );
@@ -276,8 +276,8 @@ describe('MediaService (Google Drive Picker Import)', () => {
         return Promise.resolve(
           mockJsonResponse({
             id: copiedFileId,
-            name: 'Portrait.PNG',
-            mimeType: 'image/png',
+            name: 'Portrait.DNG',
+            mimeType: 'image/x-adobe-dng',
             size: '2200000',
           }),
         );
@@ -286,8 +286,8 @@ describe('MediaService (Google Drive Picker Import)', () => {
         return Promise.resolve(
           mockJsonResponse({
             id: targetFileId,
-            name: 'Portrait.PNG',
-            mimeType: 'image/png',
+            name: 'Portrait.DNG',
+            mimeType: 'image/x-adobe-dng',
             size: '2200000',
             trashed: false,
             capabilities: { canCopy: true },
@@ -305,38 +305,47 @@ describe('MediaService (Google Drive Picker Import)', () => {
     expect(result.driveFileId).toBe(copiedFileId);
   });
 
-  it('rejects non-image files such as PDFs and SVGs', async () => {
-    fetchSpy.mockResolvedValueOnce(
-      mockJsonResponse({
+  it('rejects non-RAW files including JPEG, PNG, PDFs and SVGs', async () => {
+    for (const file of [
+      { id: '1JpegFileId1234567890', name: 'photo.jpg', mimeType: 'image/jpeg' },
+      { id: '1PngFileId12345678901', name: 'photo.png', mimeType: 'image/png' },
+      {
         id: '1PdfDocumentFileId12345',
         name: 'invoice.pdf',
         mimeType: 'application/pdf',
-        size: '12000',
-        trashed: false,
-        capabilities: { canCopy: true },
-      }),
-    );
-
-    await expect(
-      service.importDriveFile(userId, googleAccessToken, {
-        sourceFileId: '1PdfDocumentFileId12345',
-      }),
-    ).rejects.toThrow(BadRequestException);
-
-    fetchSpy.mockResolvedValueOnce(
-      mockJsonResponse({
+      },
+      {
         id: '1SvgVectorFileId1234567',
         name: 'logo.svg',
         mimeType: 'image/svg+xml',
-        size: '4000',
-        trashed: false,
-        capabilities: { canCopy: true },
-      }),
-    );
+      },
+    ]) {
+      fetchSpy.mockResolvedValueOnce(
+        mockJsonResponse({
+          id: file.id,
+          name: file.name,
+          mimeType: file.mimeType,
+          size: '12000',
+          trashed: false,
+          capabilities: { canCopy: true },
+        }),
+      );
 
+      await expect(
+        service.importDriveFile(userId, googleAccessToken, {
+          sourceFileId: file.id,
+        }),
+      ).rejects.toThrow(BadRequestException);
+    }
+  });
+
+  it('rejects createUploadSession for non-RAW original files', async () => {
     await expect(
-      service.importDriveFile(userId, googleAccessToken, {
-        sourceFileId: '1SvgVectorFileId1234567',
+      service.createUploadSession(userId, googleAccessToken, {
+        purpose: 'original',
+        fileName: 'photo.jpg',
+        mimeType: 'image/jpeg',
+        fileSizeBytes: 500_000,
       }),
     ).rejects.toThrow(BadRequestException);
   });
@@ -345,8 +354,8 @@ describe('MediaService (Google Drive Picker Import)', () => {
     fetchSpy.mockResolvedValueOnce(
       mockJsonResponse({
         id: '1RestrictedFileId123456',
-        name: 'locked.jpg',
-        mimeType: 'image/jpeg',
+        name: 'locked.raf',
+        mimeType: 'image/x-fuji-raf',
         size: '250000',
         trashed: false,
         capabilities: { canCopy: false },

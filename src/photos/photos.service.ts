@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PhotoSource, type Prisma } from '@prisma/client';
 import type { PaginationQueryDto } from '../common/dto/pagination-query.dto';
+import { assertSupportedRawFile } from '../common/utils/raw-file.util';
 import { assertValidDriveFileId } from '../common/utils/url-validation.util';
 import { MediaService } from '../media/media.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -70,6 +71,7 @@ export class PhotosService {
     googleAccessToken?: string,
   ): Promise<PhotoEditResponseDto> {
     assertValidDriveFileId(dto.originalDriveFileId, 'originalDriveFileId');
+    assertSupportedRawFile(dto.originalMimeType, [dto.originalFileName]);
 
     if (dto.thumbnailDriveFileId) {
       assertValidDriveFileId(dto.thumbnailDriveFileId, 'thumbnailDriveFileId');
