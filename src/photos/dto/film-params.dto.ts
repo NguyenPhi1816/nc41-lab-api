@@ -1,12 +1,38 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
+  IsIn,
   IsNumber,
   IsOptional,
+  Max,
+  Min,
+  ValidateNested,
   registerDecorator,
   type ValidationArguments,
   type ValidationOptions,
 } from 'class-validator';
+
+export class SubjectPointDto {
+  @ApiPropertyOptional({ example: 0.5 })
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  x!: number;
+
+  @ApiPropertyOptional({ example: 0.5 })
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  y!: number;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsNumber()
+  @IsIn([0, 1])
+  label!: number;
+}
 
 function isSafeParamPrimitiveOrObject(value: unknown, depth = 0): boolean {
   if (depth > 2) {
@@ -199,4 +225,26 @@ export class FilmParamsDto {
   @IsOptional()
   @IsBoolean()
   lutExpectsSrgb?: boolean;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(-2)
+  @Max(2)
+  subjectExposureEv?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(-2)
+  @Max(2)
+  backgroundExposureEv?: number;
+
+  @ApiPropertyOptional({ type: [SubjectPointDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => SubjectPointDto)
+  subjectPoints?: SubjectPointDto[];
 }
