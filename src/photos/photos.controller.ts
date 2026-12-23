@@ -103,7 +103,7 @@ export class PhotosController {
   })
   @ApiOperation({
     summary:
-      'Update film simulation params, recipe, displayName, or thumbnail (deletes old Drive thumbnail after explicit confirmation)',
+      'Update film simulation params, recipe, displayName, or thumbnail (overwrites/deletes old Drive thumbnail automatically)',
   })
   @ApiOkResponse({ type: PhotoEditResponseDto })
   async update(

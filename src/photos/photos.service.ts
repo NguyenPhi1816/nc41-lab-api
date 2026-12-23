@@ -193,17 +193,10 @@ export class PhotosService {
         ? existing.thumbnailDriveFileId
         : null;
 
-    if (oldThumbnailToDelete) {
-      if (dto.confirmReplaceThumbnail !== true) {
-        throw new BadRequestException(
-          'Explicit user confirmation (confirmReplaceThumbnail: true) is required before deleting the previous thumbnail from Google Drive',
-        );
-      }
-      if (!googleAccessToken) {
-        throw new UnauthorizedException(
-          'X-Google-Access-Token header is required to delete the replaced thumbnail from Google Drive',
-        );
-      }
+    if (oldThumbnailToDelete && !googleAccessToken) {
+      throw new UnauthorizedException(
+        'X-Google-Access-Token header is required to delete the replaced thumbnail from Google Drive',
+      );
     }
 
     const sizeDelta = nextThumbnailSize - existing.thumbnailSizeBytes;

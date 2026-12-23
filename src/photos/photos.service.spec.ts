@@ -95,7 +95,7 @@ describe('PhotosService (Google Drive)', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('deletes old Drive thumbnail when replaced with explicit confirmation', async () => {
+  it('deletes old Drive thumbnail automatically when replaced without confirmReplaceThumbnail', async () => {
     const existing = {
       id: photoId,
       userId,
@@ -131,7 +131,6 @@ describe('PhotosService (Google Drive)', () => {
       photoId,
       {
         thumbnailDriveFileId: '1NewThumbDriveFileId67890',
-        confirmReplaceThumbnail: true,
       },
       googleAccessToken,
     );

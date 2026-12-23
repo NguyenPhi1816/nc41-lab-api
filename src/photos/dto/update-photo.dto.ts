@@ -75,7 +75,7 @@ export class UpdatePhotoDto {
 
   @ApiPropertyOptional({
     description:
-      'Must be true after explicit user confirmation when replacing or removing an existing Google Drive thumbnail',
+      'Optional (deprecated): kept for backward compatibility; replacing an existing Google Drive thumbnail no longer requires explicit confirmation',
   })
   @IsOptional()
   @IsBoolean()
