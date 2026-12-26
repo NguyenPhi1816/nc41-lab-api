@@ -63,9 +63,14 @@ modal serve modal/vision_app.py
 
 ---
 
-## 6. Generative Object Removal (`modal/flux_fill_app.py` — FLUX.1 Fill on L40S)
+## 6. Generative Object Removal (`modal/flux_fill_app.py` — FLUX.1 Fill + OneReward on L40S)
 
-Separate serverless app dedicated **strictly** to generative object removal (`mode: "generative"`). Subject masking (`BiRefNet + SAM 2.1`) and fast removal (`LaMa`) remain on the cheaper `T4` app above (`modal/vision_app.py`).
+Separate serverless app dedicated **strictly** to generative object removal (`mode: "generative"`). By default it loads **`black-forest-labs/FLUX.1-Fill-dev`** paired with ByteDance's RL-trained **`bytedance-research/OneReward`** transformer and **`flux.1-fill-dev-object-removal-lora`** (`true_cfg_scale=4.0`, `guidance_scale=1.0`, fixed prompt `"remove"`). Subject masking (`BiRefNet + SAM 2.1`) and fast removal (`LaMa`) remain on the cheaper `T4` app above (`modal/vision_app.py`).
+
+Optional env overrides (via Modal secret):
+- `FLUX_FILL_USE_ONEREWARD=0`: fall back to base `FLUX.1-Fill-dev` (`guidance_scale=30.0`, `true_cfg_scale=1.0`)
+- `FLUX_FILL_STEPS=30`: inference steps (`12..60`)
+- `FLUX_FILL_GUIDANCE` / `FLUX_FILL_TRUE_CFG`: override guidance / CFG scales
 
 ### Prerequisites
 

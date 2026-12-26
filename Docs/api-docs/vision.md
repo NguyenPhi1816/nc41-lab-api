@@ -1,6 +1,6 @@
 # Vision API (`/api/v1/vision`)
 
-Proxy endpoints forwarding subject-detection and object-removal requests from NC41 Lab clients to the serverless Modal.com GPU services (**BiRefNet** auto-mask + **SAM 2.1** interactive point refinement + **LaMa** fast removal on `T4`, and **FLUX.1 Fill** generative object removal on `L40S`).
+Proxy endpoints forwarding subject-detection and object-removal requests from NC41 Lab clients to the serverless Modal.com GPU services (**BiRefNet** auto-mask + **SAM 2.1** interactive point refinement + **LaMa** fast removal on `T4`, and **FLUX.1 Fill + OneReward Object Removal LoRA** generative object removal on `L40S`).
 
 ## Configuration
 

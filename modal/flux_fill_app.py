@@ -1,7 +1,8 @@
 """Modal.com GPU FLUX.1 Fill Service for NC41 Lab.
 
 Dedicated serverless GPU microservice strictly for high-quality generative
-object removal using **FLUX.1 Fill (`black-forest-labs/FLUX.1-Fill-dev`)**.
+object removal using **FLUX.1 Fill + OneReward Object Removal LoRA**
+(`black-forest-labs/FLUX.1-Fill-dev` + `bytedance-research/OneReward`).
 
 Subject segmentation (BiRefNet + SAM 2.1) and fast object removal (LaMa) stay
 isolated on the cheaper T4 service in `modal/vision_app.py`.
@@ -23,15 +24,35 @@ import modal
 FLUX_FILL_MODEL_ID = os.environ.get(
     "NC41_FLUX_FILL_MODEL", "black-forest-labs/FLUX.1-Fill-dev"
 )
-FLUX_FILL_STEPS = int(os.environ.get("FLUX_FILL_STEPS", "28"))
-FLUX_FILL_GUIDANCE = float(os.environ.get("FLUX_FILL_GUIDANCE", "24.0"))
+ONEREWARD_REPO_ID = os.environ.get(
+    "NC41_ONEREWARD_REPO", "bytedance-research/OneReward"
+)
+ONEREWARD_TRANSFORMER_SUBFOLDER = "flux.1-fill-dev-OneReward-transformer"
+ONEREWARD_REMOVAL_LORA_SUBFOLDER = "flux.1-fill-dev-object-removal-lora"
+ONEREWARD_REMOVAL_LORA_WEIGHT = "pytorch_lora_weights.safetensors"
+
+USE_ONEREWARD = os.environ.get("FLUX_FILL_USE_ONEREWARD", "1").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+)
+FLUX_FILL_STEPS = int(os.environ.get("FLUX_FILL_STEPS", "30"))
+FLUX_FILL_GUIDANCE = float(
+    os.environ.get("FLUX_FILL_GUIDANCE", "1.0" if USE_ONEREWARD else "30.0")
+)
+FLUX_FILL_TRUE_CFG = float(
+    os.environ.get("FLUX_FILL_TRUE_CFG", "4.0" if USE_ONEREWARD else "1.0")
+)
 FLUX_MAX_PATCH_EDGE = 1024
 FLUX_MIN_EDGE = 256
-DEFAULT_REMOVAL_PROMPT = (
-    "remove the masked object completely and replace it with the continuous "
-    "background behind it, matching the surrounding lighting, colors, "
-    "perspective, and natural photographic texture, no pole, no pillar, no "
-    "vertical post or shadow, no added objects"
+# OneReward's object removal LoRA was trained specifically with the prompt "remove".
+ONEREWARD_REMOVAL_PROMPT = "remove"
+ONEREWARD_NEGATIVE_PROMPT = "nsfw"
+# Base FLUX.1-Fill-dev fallback prompt: describe only the continuous background
+# (avoid negative phrases like "no pole / no shadow" which activate those tokens).
+DEFAULT_BASE_REMOVAL_PROMPT = (
+    "seamless continuous empty background matching the surrounding lighting, "
+    "colors, perspective, depth of field, and natural photographic texture"
 )
 HF_CACHE_DIR = "/cache/huggingface"
 
@@ -44,8 +65,9 @@ image = (
     .pip_install(
         "torch==2.6.0",
         "torchvision==0.21.0",
-        "diffusers>=0.32.0",
-        "transformers>=4.46.0",
+        "diffusers>=0.35.0",
+        "transformers>=4.51.0",
+        "peft>=0.13.0",
         "accelerate>=1.1.0",
         "sentencepiece>=0.2.0",
         "protobuf>=4.25.0",
@@ -60,6 +82,7 @@ image = (
             "HF_HOME": HF_CACHE_DIR,
             "HF_HUB_CACHE": f"{HF_CACHE_DIR}/hub",
             "NC41_FLUX_FILL_MODEL": FLUX_FILL_MODEL_ID,
+            "NC41_ONEREWARD_REPO": ONEREWARD_REPO_ID,
         }
     )
 )
@@ -88,6 +111,51 @@ def _dilate_binary_mask(mask_bool: Any, radius_px: int) -> Any:
     return (dilated.squeeze().numpy() > 0.5).astype(np.uint8) * 255
 
 
+def _match_boundary_color(
+    out_rgb_u8: Any,
+    orig_rgb_u8: Any,
+    core_mask_bool: Any,
+    max_shift: float = 12.0,
+) -> Any:
+    """Apply a clamped per-channel median shift from a thin ring outside the mask."""
+    import numpy as np
+
+    outer = _dilate_binary_mask(core_mask_bool, 16) >= 128
+    inner = _dilate_binary_mask(core_mask_bool, 2) >= 128
+    ring = outer & ~inner
+    if int(np.sum(ring)) < 64:
+        return out_rgb_u8
+
+    diff = (
+        orig_rgb_u8[ring].astype(np.float32)
+        - out_rgb_u8[ring].astype(np.float32)
+    )
+    shift = np.clip(np.median(diff, axis=0), -max_shift, max_shift)
+    if float(np.max(np.abs(shift))) < 0.5:
+        return out_rgb_u8
+
+    shifted = out_rgb_u8.astype(np.float32) + shift.reshape(1, 1, 3)
+    return np.clip(np.round(shifted), 0, 255).astype(np.uint8)
+
+
+def _resize_binary_mask(mask_u8: Any, target_w: int, target_h: int) -> Any:
+    """Resize binary mask while preserving thin strokes during downscaling."""
+    import numpy as np
+    from PIL import Image
+
+    src_h, src_w = mask_u8.shape
+    is_downscale = target_w < src_w or target_h < src_h
+    resized = np.asarray(
+        Image.fromarray(mask_u8, mode="L").resize(
+            (target_w, target_h), resample=Image.BILINEAR
+        ),
+        dtype=np.uint8,
+    )
+    # Lower threshold when downscaling keeps thin objects (wires, poles) intact.
+    threshold = 64 if is_downscale else 128
+    return (resized >= threshold).astype(np.uint8) * 255
+
+
 def _verify_bearer(auth_header: Optional[str]) -> None:
     from fastapi import HTTPException
 
@@ -113,24 +181,59 @@ class FluxFillService:
     @modal.enter()
     def load_model(self) -> None:
         import torch
-        from diffusers import FluxFillPipeline
+        from diffusers import FluxFillPipeline, FluxTransformer2DModel
 
         self.model_id = os.environ.get(
             "NC41_FLUX_FILL_MODEL", FLUX_FILL_MODEL_ID
         )
-        self.default_steps = max(
-            12, min(50, int(os.environ.get("FLUX_FILL_STEPS", str(FLUX_FILL_STEPS))))
+        self.onereward_repo = os.environ.get(
+            "NC41_ONEREWARD_REPO", ONEREWARD_REPO_ID
         )
+        self.use_onereward = os.environ.get(
+            "FLUX_FILL_USE_ONEREWARD", "1" if USE_ONEREWARD else "0"
+        ).strip().lower() not in ("0", "false", "no")
+
+        self.default_steps = max(
+            12, min(60, int(os.environ.get("FLUX_FILL_STEPS", str(FLUX_FILL_STEPS))))
+        )
+        default_guidance_fallback = "1.0" if self.use_onereward else "30.0"
+        default_cfg_fallback = "4.0" if self.use_onereward else "1.0"
         self.default_guidance = float(
-            os.environ.get("FLUX_FILL_GUIDANCE", str(FLUX_FILL_GUIDANCE))
+            os.environ.get("FLUX_FILL_GUIDANCE", default_guidance_fallback)
+        )
+        self.default_true_cfg = float(
+            os.environ.get("FLUX_FILL_TRUE_CFG", default_cfg_fallback)
         )
         hf_token = os.environ.get("HF_TOKEN") or None
 
-        self.pipe = FluxFillPipeline.from_pretrained(
-            self.model_id,
-            torch_dtype=torch.bfloat16,
-            token=hf_token,
-        )
+        if self.use_onereward:
+            transformer = FluxTransformer2DModel.from_pretrained(
+                self.onereward_repo,
+                subfolder=ONEREWARD_TRANSFORMER_SUBFOLDER,
+                torch_dtype=torch.bfloat16,
+                token=hf_token,
+            )
+            self.pipe = FluxFillPipeline.from_pretrained(
+                self.model_id,
+                transformer=transformer,
+                torch_dtype=torch.bfloat16,
+                token=hf_token,
+            )
+            self.pipe.load_lora_weights(
+                self.onereward_repo,
+                subfolder=ONEREWARD_REMOVAL_LORA_SUBFOLDER,
+                weight_name=ONEREWARD_REMOVAL_LORA_WEIGHT,
+                adapter_name="object_removal_lora",
+                token=hf_token,
+            )
+            self.pipe.set_adapters(["object_removal_lora"], adapter_weights=[1.0])
+        else:
+            self.pipe = FluxFillPipeline.from_pretrained(
+                self.model_id,
+                torch_dtype=torch.bfloat16,
+                token=hf_token,
+            )
+
         self.pipe.to("cuda")
         self.pipe.set_progress_bar_config(disable=True)
         # Persist newly downloaded weights to the Modal Volume across cold starts
@@ -154,12 +257,7 @@ class FluxFillService:
         img_w, img_h = pil_img.size
 
         if mask_u8.shape != (img_h, img_w):
-            mask_u8 = np.asarray(
-                Image.fromarray(mask_u8, mode="L").resize(
-                    (img_w, img_h), resample=Image.NEAREST
-                ),
-                dtype=np.uint8,
-            )
+            mask_u8 = _resize_binary_mask(mask_u8, img_w, img_h)
 
         raw_bool = mask_u8 >= 128
         if not np.any(raw_bool):
@@ -168,13 +266,14 @@ class FluxFillService:
         dilate_px = int(max(0, min(32, dilate_px)))
         feather_px = int(max(0, min(32, feather_px)))
 
-        core_mask_u8 = _dilate_binary_mask(raw_bool, dilate_px)
-        alpha_dilate_px = dilate_px + (
-            max(1, feather_px // 2) if feather_px > 0 else 0
-        )
-        alpha_source_u8 = _dilate_binary_mask(raw_bool, alpha_dilate_px)
+        # Inpaint covers both user dilation and the full feather band so the
+        # soft alpha ramp stays strictly inside actually-inpainted pixels
+        # (never pasting untouched VAE-roundtripped pixels over the original).
+        inpaint_dilate_px = min(48, dilate_px + feather_px)
+        core_mask_u8 = _dilate_binary_mask(raw_bool, inpaint_dilate_px)
+        alpha_seed_u8 = _dilate_binary_mask(raw_bool, dilate_px)
 
-        ys, xs = np.where(alpha_source_u8 >= 128)
+        ys, xs = np.where(core_mask_u8 >= 128)
         if xs.size == 0 or ys.size == 0:
             raise HTTPException(status_code=400, detail="EMPTY_MASK")
 
@@ -185,9 +284,14 @@ class FluxFillService:
         bw = max_x - min_x + 1
         bh = max_y - min_y + 1
 
-        # Wide surrounding context lets FLUX.1 Fill reconstruct coherent bokeh,
-        # roads, foliage, and lighting instead of smearing adjacent mask edges.
-        pad = max(160, int(max(bw, bh) * 0.9))
+        # Balanced surrounding context: enough for coherent lighting/texture
+        # without pulling the entire scene around tall thin poles/wires.
+        ref_dim = max(
+            min(bw, bh) * 2.5,
+            (bw * bh) ** 0.5 * 1.4,
+            max(bw, bh) * 0.35,
+        )
+        pad = int(max(128, min(448, ref_dim)))
         if feather_px > 0:
             pad = max(pad, feather_px * 3)
 
@@ -199,8 +303,10 @@ class FluxFillService:
         patch_h = y1 - y0
 
         patch_img = pil_img.crop((x0, y0, x1, y1))
+        patch_orig_u8 = np.asarray(patch_img, dtype=np.uint8)
+        patch_raw_bool = raw_bool[y0:y1, x0:x1]
         patch_mask_u8 = core_mask_u8[y0:y1, x0:x1]
-        patch_alpha_u8 = alpha_source_u8[y0:y1, x0:x1]
+        patch_alpha_seed_u8 = alpha_seed_u8[y0:y1, x0:x1]
 
         # Scale patch cleanly into FLUX's native range (<= 1024px longest edge)
         longest = max(patch_w, patch_h)
@@ -216,12 +322,7 @@ class FluxFillService:
 
         if (work_w, work_h) != (patch_w, patch_h):
             work_img = patch_img.resize((work_w, work_h), resample=Image.LANCZOS)
-            work_mask_u8 = np.asarray(
-                Image.fromarray(patch_mask_u8, mode="L").resize(
-                    (work_w, work_h), resample=Image.NEAREST
-                ),
-                dtype=np.uint8,
-            )
+            work_mask_u8 = _resize_binary_mask(patch_mask_u8, work_w, work_h)
         else:
             work_img = patch_img
             work_mask_u8 = patch_mask_u8
@@ -260,34 +361,41 @@ class FluxFillService:
         else:
             work_mask_img = Image.fromarray(work_mask_u8, mode="L")
 
-        raw_prompt = (prompt or "").strip()[:300]
-        if raw_prompt:
-            if len(raw_prompt) <= 80:
-                effective_prompt = (
-                    f"{raw_prompt}. Seamless natural background continuation "
-                    "matching surrounding lighting, colors, perspective, and "
-                    "photographic texture."
-                )
-            else:
-                effective_prompt = raw_prompt
-        else:
-            effective_prompt = DEFAULT_REMOVAL_PROMPT
-
         seed = int.from_bytes(os.urandom(4), "big")
         generator = torch.Generator(device="cuda").manual_seed(seed)
 
+        pipe_kwargs: dict[str, Any] = {
+            "image": work_img,
+            "mask_image": work_mask_img,
+            "height": gen_h,
+            "width": gen_w,
+            "num_inference_steps": self.default_steps,
+            "guidance_scale": self.default_guidance,
+            "max_sequence_length": 512,
+            "generator": generator,
+        }
+
+        if self.use_onereward:
+            pipe_kwargs["prompt"] = ONEREWARD_REMOVAL_PROMPT
+            if self.default_true_cfg > 1.0:
+                pipe_kwargs["negative_prompt"] = ONEREWARD_NEGATIVE_PROMPT
+                pipe_kwargs["true_cfg_scale"] = self.default_true_cfg
+        else:
+            raw_prompt = (prompt or "").strip()[:300]
+            if raw_prompt:
+                if len(raw_prompt) <= 80:
+                    pipe_kwargs["prompt"] = (
+                        f"{raw_prompt}, seamless natural background matching "
+                        "surrounding lighting, colors, perspective, and "
+                        "photographic texture"
+                    )
+                else:
+                    pipe_kwargs["prompt"] = raw_prompt
+            else:
+                pipe_kwargs["prompt"] = DEFAULT_BASE_REMOVAL_PROMPT
+
         with torch.inference_mode():
-            result = self.pipe(
-                prompt=effective_prompt,
-                image=work_img,
-                mask_image=work_mask_img,
-                height=gen_h,
-                width=gen_w,
-                num_inference_steps=self.default_steps,
-                guidance_scale=self.default_guidance,
-                max_sequence_length=256,
-                generator=generator,
-            ).images[0]
+            result = self.pipe(**pipe_kwargs).images[0]
 
         if pad_r > 0 or pad_b > 0:
             result = result.crop((0, 0, work_w, work_h))
@@ -296,14 +404,21 @@ class FluxFillService:
             result = result.resize((patch_w, patch_h), resample=Image.LANCZOS)
 
         out_rgb_u8 = np.asarray(result.convert("RGB"), dtype=np.uint8)
+        patch_core_bool = patch_mask_u8 >= 128
+        out_rgb_u8 = _match_boundary_color(
+            out_rgb_u8, patch_orig_u8, patch_core_bool
+        )
 
         if feather_px > 0:
-            alpha_img = Image.fromarray(patch_alpha_u8, mode="L").filter(
-                ImageFilter.GaussianBlur(radius=max(0.5, feather_px * 0.5))
+            # 3*sigma ~= feather_px keeps blur energy inside the dilated core mask.
+            alpha_img = Image.fromarray(patch_alpha_seed_u8, mode="L").filter(
+                ImageFilter.GaussianBlur(radius=max(0.5, feather_px * 0.35))
             )
-            soft_alpha_u8 = np.asarray(alpha_img, dtype=np.uint8)
+            soft_alpha_u8 = np.asarray(alpha_img, dtype=np.uint8).copy()
+            soft_alpha_u8[~patch_core_bool] = 0
+            soft_alpha_u8[patch_raw_bool] = 255
         else:
-            soft_alpha_u8 = patch_alpha_u8
+            soft_alpha_u8 = patch_mask_u8
 
         ays, axs = np.where(soft_alpha_u8 > 0)
         if axs.size == 0 or ays.size == 0:
@@ -342,9 +457,14 @@ class FluxFillService:
         def health() -> dict[str, Any]:
             return {
                 "status": "ok",
+                "mode": "onereward" if self.use_onereward else "base",
                 "model": self.model_id,
+                "onerewardRepo": (
+                    self.onereward_repo if self.use_onereward else None
+                ),
                 "steps": self.default_steps,
                 "guidance": self.default_guidance,
+                "trueCfgScale": self.default_true_cfg,
             }
 
         @api.post("/inpaint")
