@@ -7,8 +7,6 @@ Provides:
   with cached image embeddings in container RAM and modal.Dict.
 """
 
-from __future__ import annotations
-
 import base64
 import hmac
 import io

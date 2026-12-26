@@ -192,24 +192,9 @@ export class MediaController {
       res.setHeader('Content-Length', file.contentLength);
     }
 
-    let bytesSent = 0;
-    this.logger.log(
-      `[drive_file_stream] start fileId=${fileId} mime=${file.mimeType} contentLength=${file.contentLength ?? 'none'} fileName=${file.fileName}`,
-    );
-
-    file.stream.on('data', (chunk: Buffer) => {
-      bytesSent += chunk.length;
-    });
-
-    file.stream.on('end', () => {
-      this.logger.log(
-        `[drive_file_stream] end fileId=${fileId} bytesSent=${bytesSent}`,
-      );
-    });
-
     file.stream.on('error', (streamErr) => {
       this.logger.warn(
-        `[drive_file_stream] error fileId=${fileId} bytesSent=${bytesSent} err=${streamErr instanceof Error ? streamErr.message : String(streamErr)}`,
+        `[drive_file_stream] error fileId=${fileId} err=${streamErr instanceof Error ? streamErr.message : String(streamErr)}`,
       );
       if (!res.headersSent) {
         res.status(502).json({
@@ -222,9 +207,6 @@ export class MediaController {
     });
 
     res.on('close', () => {
-      this.logger.log(
-        `[drive_file_stream] res_close fileId=${fileId} bytesSent=${bytesSent} writableEnded=${res.writableEnded}`,
-      );
       if (!file.stream.destroyed) {
         file.stream.destroy();
       }
