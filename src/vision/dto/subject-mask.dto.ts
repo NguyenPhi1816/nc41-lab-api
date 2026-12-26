@@ -1,0 +1,157 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+
+export class VisionPromptPointDto {
+  @ApiProperty({ example: 0.5, minimum: 0, maximum: 1 })
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  x!: number;
+
+  @ApiProperty({ example: 0.5, minimum: 0, maximum: 1 })
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  y!: number;
+
+  @ApiProperty({ example: 1, enum: [0, 1] })
+  @IsNumber()
+  @IsIn([0, 1])
+  label!: number;
+}
+
+export class EncodeSubjectMaskOptionsDto {
+  @ApiPropertyOptional({ type: [VisionPromptPointDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(32)
+  @ValidateNested({ each: true })
+  @Type(() => VisionPromptPointDto)
+  restorePoints?: VisionPromptPointDto[];
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  useAutoMaskBase?: boolean;
+
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  preferWholeObject?: boolean;
+}
+
+export class DecodeSubjectMaskDto {
+  @ApiProperty({ example: '8a3f92c1...' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  embeddingId!: string;
+
+  @ApiProperty({ type: [VisionPromptPointDto] })
+  @IsArray()
+  @ArrayMaxSize(32)
+  @ValidateNested({ each: true })
+  @Type(() => VisionPromptPointDto)
+  points!: VisionPromptPointDto[];
+
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  preferWholeObject?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  useAutoMaskBase?: boolean;
+}
+
+export class SubjectBoundingBoxDto {
+  @ApiProperty({ example: 0.2 })
+  x!: number;
+
+  @ApiProperty({ example: 0.1 })
+  y!: number;
+
+  @ApiProperty({ example: 0.5 })
+  w!: number;
+
+  @ApiProperty({ example: 0.7 })
+  h!: number;
+}
+
+export class VisionWarmupResponseDto {
+  @ApiProperty({ example: true })
+  ok!: boolean;
+
+  @ApiProperty({ example: 'ok' })
+  status!: string;
+}
+
+export class VisionEncodeResponseDto {
+  @ApiProperty()
+  embeddingId!: string;
+
+  @ApiProperty({ example: 1024 })
+  width!: number;
+
+  @ApiProperty({ example: 683 })
+  height!: number;
+
+  @ApiProperty({ description: '8-bit grayscale PNG mask encoded as base64' })
+  maskPngBase64!: string;
+
+  @ApiProperty({ example: 0.94 })
+  score!: number;
+
+  @ApiPropertyOptional({ type: SubjectBoundingBoxDto, nullable: true })
+  bbox!: SubjectBoundingBoxDto | null;
+
+  @ApiProperty({ example: 320 })
+  encodeMs!: number;
+
+  @ApiProperty({ example: 0 })
+  decodeMs!: number;
+
+  @ApiProperty({ example: true })
+  usedAutoMask!: boolean;
+}
+
+export class VisionDecodeResponseDto {
+  @ApiProperty()
+  embeddingId!: string;
+
+  @ApiProperty({ example: 1024 })
+  width!: number;
+
+  @ApiProperty({ example: 683 })
+  height!: number;
+
+  @ApiProperty({ description: '8-bit grayscale PNG mask encoded as base64' })
+  maskPngBase64!: string;
+
+  @ApiProperty({ example: 0.96 })
+  score!: number;
+
+  @ApiPropertyOptional({ type: SubjectBoundingBoxDto, nullable: true })
+  bbox!: SubjectBoundingBoxDto | null;
+
+  @ApiProperty({ example: 22 })
+  decodeMs!: number;
+
+  @ApiProperty({ example: false })
+  usedAutoMask!: boolean;
+}

@@ -35,6 +35,11 @@ export interface AppConfig {
     password: string;
     tokenExpiresIn: string;
   };
+  vision: {
+    modalBaseUrl: string;
+    modalInternalSecret: string;
+    timeoutMs: number;
+  };
 }
 
 let ephemeralAccessSecret: string | null = null;
@@ -159,6 +164,16 @@ export default (): AppConfig => {
       username: process.env.ADMIN_USERNAME?.trim() || 'admin',
       password: process.env.ADMIN_PASSWORD?.trim() || '123123@',
       tokenExpiresIn: process.env.ADMIN_JWT_EXPIRES_IN?.trim() || '12h',
+    },
+    vision: {
+      modalBaseUrl: (process.env.MODAL_VISION_BASE_URL?.trim() || '').replace(
+        /\/+$/,
+        '',
+      ),
+      modalInternalSecret: process.env.MODAL_INTERNAL_SECRET?.trim() || '',
+      timeoutMs:
+        Number.parseInt(process.env.MODAL_VISION_TIMEOUT_MS ?? '60000', 10) ||
+        60000,
     },
   };
 };

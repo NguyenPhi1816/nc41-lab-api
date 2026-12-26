@@ -12,6 +12,7 @@ import { PhotosModule } from './photos/photos.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RecipesModule } from './recipes/recipes.module';
 import { UsersModule } from './users/users.module';
+import { VisionModule } from './vision/vision.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { UsersModule } from './users/users.module';
     CommunityRecipesModule,
     AdminModule,
     PhotosModule,
+    VisionModule,
   ],
   controllers: [AppController],
   providers: [AppService],

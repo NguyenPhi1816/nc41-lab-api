@@ -32,3 +32,9 @@ services:
         value: NC41 Lab
       - key: FRONTEND_ORIGINS
         sync: false
+      - key: MODAL_VISION_BASE_URL
+        sync: false
+      - key: MODAL_INTERNAL_SECRET
+        sync: false
+      - key: MODAL_VISION_TIMEOUT_MS
+        value: "60000"

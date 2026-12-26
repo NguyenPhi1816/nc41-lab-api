@@ -452,7 +452,9 @@ export class MediaService {
     }
 
     const url = `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?alt=media`;
-    const res = await this.driveFetch(url, googleAccessToken);
+    const res = await this.driveFetch(url, googleAccessToken, {
+      'Accept-Encoding': 'identity',
+    });
     if (!res.body) {
       throw new BadGatewayException(
         'Google Drive returned an empty file stream',
@@ -469,7 +471,14 @@ export class MediaService {
       'application/octet-stream';
 
     const fileName = resolvedFileName || fileId;
-    const contentLength = res.headers.get('content-length') ?? undefined;
+    // Node fetch transparently decompresses encoded bodies; forwarding a
+    // compressed Content-Length causes browser ERR_FAILED / length mismatch.
+    const hasContentEncoding = Boolean(
+      res.headers.get('content-encoding')?.trim(),
+    );
+    const contentLength = hasContentEncoding
+      ? undefined
+      : (res.headers.get('content-length') ?? undefined);
 
     return {
       stream,
@@ -632,10 +641,12 @@ export class MediaService {
   private async driveFetch(
     url: string,
     googleAccessToken: string,
+    extraHeaders?: Record<string, string>,
   ): Promise<Response> {
     const res = await fetch(url, {
       headers: {
         Authorization: `Bearer ${googleAccessToken}`,
+        ...extraHeaders,
       },
     });
     await this.assertDriveResponseOk(res, 'call Google Drive API');

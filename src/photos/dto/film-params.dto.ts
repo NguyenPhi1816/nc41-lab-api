@@ -243,8 +243,13 @@ export class FilmParamsDto {
   @ApiPropertyOptional({ type: [SubjectPointDto] })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(20)
+  @ArrayMaxSize(32)
   @ValidateNested({ each: true })
   @Type(() => SubjectPointDto)
   subjectPoints?: SubjectPointDto[];
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  subjectAutoMask?: boolean;
 }
