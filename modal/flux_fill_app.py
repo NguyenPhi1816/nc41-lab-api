@@ -17,6 +17,7 @@ import io
 import json
 import os
 import time
+from pathlib import Path
 from typing import Any, Optional
 
 import modal
@@ -84,6 +85,10 @@ image = (
             "NC41_FLUX_FILL_MODEL": FLUX_FILL_MODEL_ID,
             "NC41_ONEREWARD_REPO": ONEREWARD_REPO_ID,
         }
+    )
+    .add_local_file(
+        str(Path(__file__).with_name("pipeline_flux_fill_with_cfg.py")),
+        remote_path="/root/pipeline_flux_fill_with_cfg.py",
     )
 )
 
@@ -207,13 +212,15 @@ class FluxFillService:
         hf_token = os.environ.get("HF_TOKEN") or None
 
         if self.use_onereward:
+            from pipeline_flux_fill_with_cfg import FluxFillCFGPipeline
+
             transformer = FluxTransformer2DModel.from_pretrained(
                 self.onereward_repo,
                 subfolder=ONEREWARD_TRANSFORMER_SUBFOLDER,
                 torch_dtype=torch.bfloat16,
                 token=hf_token,
             )
-            self.pipe = FluxFillPipeline.from_pretrained(
+            self.pipe = FluxFillCFGPipeline.from_pretrained(
                 self.model_id,
                 transformer=transformer,
                 torch_dtype=torch.bfloat16,
@@ -379,7 +386,7 @@ class FluxFillService:
             pipe_kwargs["prompt"] = ONEREWARD_REMOVAL_PROMPT
             if self.default_true_cfg > 1.0:
                 pipe_kwargs["negative_prompt"] = ONEREWARD_NEGATIVE_PROMPT
-                pipe_kwargs["true_cfg_scale"] = self.default_true_cfg
+                pipe_kwargs["true_cfg"] = self.default_true_cfg
         else:
             raw_prompt = (prompt or "").strip()[:300]
             if raw_prompt:
