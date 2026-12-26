@@ -6,9 +6,13 @@ import {
   Ip,
   Post,
   UploadedFile,
+  UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  FileFieldsInterceptor,
+  FileInterceptor,
+} from '@nestjs/platform-express';
 import {
   ApiBody,
   ApiConsumes,
@@ -20,6 +24,7 @@ import {
   DecodeSubjectMaskDto,
   VisionDecodeResponseDto,
   VisionEncodeResponseDto,
+  VisionInpaintResponseDto,
   VisionWarmupResponseDto,
 } from './dto/subject-mask.dto';
 import { type UploadedVisionImage, VisionService } from './vision.service';
@@ -90,5 +95,67 @@ export class VisionController {
     @Ip() clientIp: string,
   ): Promise<VisionDecodeResponseDto> {
     return this.visionService.decodeSubjectMask(dto, clientIp);
+  }
+
+  @Post('inpaint')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'image', maxCount: 1 },
+        { name: 'mask', maxCount: 1 },
+      ],
+      {
+        limits: { fileSize: 4 * 1024 * 1024 },
+      },
+    ),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        image: {
+          type: 'string',
+          format: 'binary',
+          description:
+            'Clean ungraded source image (JPEG, PNG, or WebP, max 4 MB)',
+        },
+        mask: {
+          type: 'string',
+          format: 'binary',
+          description:
+            '8-bit grayscale PNG removal mask (white = remove, max 4 MB)',
+        },
+        options: {
+          type: 'string',
+          description: 'Optional JSON string: { dilatePx?, featherPx? }',
+        },
+      },
+      required: ['image', 'mask'],
+    },
+  })
+  @ApiOperation({
+    summary:
+      'Remove unwanted objects using LaMa and return a lossless RGBA feather patch',
+  })
+  @ApiOkResponse({ type: VisionInpaintResponseDto })
+  async inpaintObject(
+    @UploadedFiles()
+    files:
+      | {
+          image?: UploadedVisionImage[];
+          mask?: UploadedVisionImage[];
+        }
+      | undefined,
+    @Body('options') options: string | undefined,
+    @Ip() clientIp: string,
+  ): Promise<VisionInpaintResponseDto> {
+    return this.visionService.inpaintObject(
+      files?.image?.[0],
+      files?.mask?.[0],
+      options,
+      clientIp,
+    );
   }
 }

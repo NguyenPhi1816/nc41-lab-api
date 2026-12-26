@@ -15,8 +15,10 @@ import { validateSync } from 'class-validator';
 import {
   DecodeSubjectMaskDto,
   EncodeSubjectMaskOptionsDto,
+  InpaintOptionsDto,
   VisionDecodeResponseDto,
   VisionEncodeResponseDto,
+  VisionInpaintResponseDto,
   VisionWarmupResponseDto,
 } from './dto/subject-mask.dto';
 
@@ -27,12 +29,13 @@ export interface UploadedVisionImage {
   size: number;
 }
 
-type RateBucket = 'warmup' | 'encode' | 'decode';
+type RateBucket = 'warmup' | 'encode' | 'decode' | 'inpaint';
 
 const RATE_LIMITS: Record<RateBucket, { max: number; windowMs: number }> = {
   warmup: { max: 12, windowMs: 60_000 },
   encode: { max: 25, windowMs: 60_000 },
   decode: { max: 90, windowMs: 60_000 },
+  inpaint: { max: 15, windowMs: 60_000 },
 };
 
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
@@ -166,6 +169,30 @@ export class VisionService {
     });
     if (errors.length > 0) {
       throw new BadRequestException('Tùy chọn phân tích ảnh không hợp lệ.');
+    }
+    return dto;
+  }
+
+  private parseInpaintOptions(rawOptions?: string): InpaintOptionsDto {
+    if (!rawOptions || !rawOptions.trim()) {
+      return {};
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawOptions);
+    } catch {
+      throw new BadRequestException('Tùy chọn xóa vật thể không hợp lệ.');
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new BadRequestException('Tùy chọn xóa vật thể không hợp lệ.');
+    }
+    const dto = plainToInstance(InpaintOptionsDto, parsed);
+    const errors = validateSync(dto, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
+    if (errors.length > 0) {
+      throw new BadRequestException('Tùy chọn xóa vật thể không hợp lệ.');
     }
     return dto;
   }
@@ -307,6 +334,78 @@ export class VisionService {
       return (await res.json()) as VisionDecodeResponseDto;
     } catch (err) {
       this.mapUpstreamError(err, 'vision_decode');
+    }
+  }
+
+  async inpaintObject(
+    imageFile: UploadedVisionImage | undefined,
+    maskFile: UploadedVisionImage | undefined,
+    rawOptions: string | undefined,
+    clientIp: string,
+  ): Promise<VisionInpaintResponseDto> {
+    this.enforceRateLimit('inpaint', clientIp);
+
+    if (!imageFile || !imageFile.buffer || imageFile.buffer.length === 0) {
+      throw new BadRequestException('Vui lòng gửi kèm file ảnh cần xử lý.');
+    }
+    if (!maskFile || !maskFile.buffer || maskFile.buffer.length === 0) {
+      throw new BadRequestException('Vui lòng gửi kèm mask vùng cần xóa.');
+    }
+    if (
+      imageFile.buffer.length > MAX_UPLOAD_BYTES ||
+      maskFile.buffer.length > MAX_UPLOAD_BYTES
+    ) {
+      throw new BadRequestException('Ảnh hoặc mask vượt quá dung lượng 4 MB.');
+    }
+
+    const imageMime = detectAllowedImageMime(imageFile.buffer);
+    if (!imageMime) {
+      throw new BadRequestException(
+        'Chỉ hỗ trợ định dạng ảnh JPEG, PNG hoặc WebP.',
+      );
+    }
+    const maskMime = detectAllowedImageMime(maskFile.buffer);
+    if (maskMime !== 'image/png') {
+      throw new BadRequestException('Mask vùng xóa phải là file PNG hợp lệ.');
+    }
+
+    const validatedOptions = this.parseInpaintOptions(rawOptions);
+    const { baseUrl, secret, timeoutMs } = this.getModalConfig();
+
+    const imgExt =
+      imageMime === 'image/png'
+        ? 'png'
+        : imageMime === 'image/webp'
+          ? 'webp'
+          : 'jpg';
+    const formData = new FormData();
+    formData.append(
+      'image',
+      new Blob([new Uint8Array(imageFile.buffer)], { type: imageMime }),
+      `source.${imgExt}`,
+    );
+    formData.append(
+      'mask',
+      new Blob([new Uint8Array(maskFile.buffer)], { type: 'image/png' }),
+      'mask.png',
+    );
+    if (Object.keys(validatedOptions).length > 0) {
+      formData.append('options', JSON.stringify(validatedOptions));
+    }
+
+    try {
+      const res = await fetch(`${baseUrl}/inpaint`, {
+        method: 'POST',
+        headers: this.buildHeaders(secret),
+        body: formData,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        await this.throwForBadResponse(res, 'vision_inpaint');
+      }
+      return (await res.json()) as VisionInpaintResponseDto;
+    } catch (err) {
+      this.mapUpstreamError(err, 'vision_inpaint');
     }
   }
 }

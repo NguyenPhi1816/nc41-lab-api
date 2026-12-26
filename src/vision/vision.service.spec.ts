@@ -136,4 +136,71 @@ describe('VisionService', () => {
       );
     }
   });
+
+  it('rejects non-PNG mask uploads on inpaint', async () => {
+    const service = new VisionService(makeConfig());
+    const jpegBytes = Buffer.from([
+      0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+    ]);
+    await expect(
+      service.inpaintObject(
+        {
+          buffer: jpegBytes,
+          mimetype: 'image/jpeg',
+          originalname: 'source.jpg',
+          size: jpegBytes.length,
+        },
+        {
+          buffer: jpegBytes,
+          mimetype: 'image/jpeg',
+          originalname: 'mask.jpg',
+          size: jpegBytes.length,
+        },
+        undefined,
+        '10.0.0.5',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('forwards image, PNG mask, and options to Modal /inpaint', async () => {
+    const mockPatch = {
+      x: 120,
+      y: 80,
+      width: 240,
+      height: 180,
+      imageWidth: 1024,
+      imageHeight: 683,
+      patchPngBase64: 'iVBORw0KGgo=',
+      inpaintMs: 210,
+    };
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(mockPatch),
+    });
+    global.fetch = fetchMock;
+
+    const service = new VisionService(makeConfig());
+    const file = {
+      buffer: VALID_PNG_BYTES,
+      mimetype: 'image/png',
+      originalname: 'source.png',
+      size: VALID_PNG_BYTES.length,
+    };
+
+    const result = await service.inpaintObject(
+      file,
+      file,
+      JSON.stringify({ dilatePx: 6, featherPx: 8 }),
+      '10.0.0.6',
+    );
+
+    expect(result).toEqual(mockPatch);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://test.modal.run/inpaint');
+    expect(init.method).toBe('POST');
+    expect((init.headers as Record<string, string>)['Authorization']).toBe(
+      'Bearer secret-123',
+    );
+    expect(init.body).toBeInstanceOf(FormData);
+  });
 });

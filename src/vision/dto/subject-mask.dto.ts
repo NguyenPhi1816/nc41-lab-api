@@ -5,6 +5,7 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -154,4 +155,49 @@ export class VisionDecodeResponseDto {
 
   @ApiProperty({ example: false })
   usedAutoMask!: boolean;
+}
+
+export class InpaintOptionsDto {
+  @ApiPropertyOptional({ example: 6, minimum: 0, maximum: 32 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(32)
+  dilatePx?: number;
+
+  @ApiPropertyOptional({ example: 8, minimum: 0, maximum: 32 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(32)
+  featherPx?: number;
+}
+
+export class VisionInpaintResponseDto {
+  @ApiProperty({ example: 120 })
+  x!: number;
+
+  @ApiProperty({ example: 80 })
+  y!: number;
+
+  @ApiProperty({ example: 320 })
+  width!: number;
+
+  @ApiProperty({ example: 240 })
+  height!: number;
+
+  @ApiProperty({ example: 1536 })
+  imageWidth!: number;
+
+  @ApiProperty({ example: 1024 })
+  imageHeight!: number;
+
+  @ApiProperty({
+    description:
+      'Tight 8-bit RGBA PNG patch (RGB = sRGB inpainted pixels, A = soft feather alpha) encoded as base64',
+  })
+  patchPngBase64!: string;
+
+  @ApiProperty({ example: 280 })
+  inpaintMs!: number;
 }

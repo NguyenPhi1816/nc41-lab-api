@@ -1,6 +1,6 @@
 # NC41 Lab Modal.com Vision Service
 
-Serverless GPU microservice running **BiRefNet** (ungated MIT salient auto-subject segmentation) + **SAM 2.1 (`facebook/sam2.1-hiera-large`)** for interactive `+` / `-` point refinement.
+Serverless GPU microservice running **BiRefNet** (ungated MIT salient auto-subject segmentation) + **SAM 2.1 (`facebook/sam2.1-hiera-large`)** for interactive `+` / `-` point refinement + **LaMa (`big-lama.pt`)** for object removal and lossless RGBA patch inpainting.
 
 ## 1. Prerequisites
 

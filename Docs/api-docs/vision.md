@@ -1,6 +1,6 @@
 # Vision API (`/api/v1/vision`)
 
-Proxy endpoints forwarding subject-detection requests from NC41 Lab clients to the serverless Modal.com GPU service (**BiRefNet** auto-mask + **SAM 2.1** interactive point refinement).
+Proxy endpoints forwarding subject-detection and object-removal requests from NC41 Lab clients to the serverless Modal.com GPU service (**BiRefNet** auto-mask + **SAM 2.1** interactive point refinement + **LaMa** lossless patch inpainting).
 
 ## Configuration
 
@@ -17,6 +17,7 @@ Endpoints are public so both Guest and signed-in users can use subject detection
 - `POST /api/v1/vision/warmup`: 12 req/min
 - `POST /api/v1/vision/subject-mask/encode`: 25 req/min
 - `POST /api/v1/vision/subject-mask/decode`: 90 req/min
+- `POST /api/v1/vision/inpaint`: 15 req/min
 
 ## Endpoints
 
@@ -71,3 +72,24 @@ Endpoints are public so both Guest and signed-in users can use subject detection
   }
   ```
 - **Errors**: `404 Not Found` (`EMBEDDING_EXPIRED`) when Modal embedding cache has expired (client should transparently re-encode), `400`, `429`, `502`, `503`, `504`.
+
+### `POST /api/v1/vision/inpaint`
+- **Auth**: Public
+- **Body**: `multipart/form-data`
+  - `image` (required): Clean ungraded source image (JPEG, PNG, or WebP, max 4 MB).
+  - `mask` (required): 8-bit grayscale PNG removal mask (white `>= 128` = remove, max 4 MB).
+  - `options` (optional JSON string): `{ "dilatePx"?: number (0..32, default 6), "featherPx"?: number (0..32, default 8) }`.
+- **Response (`200 OK`)**:
+  ```json
+  {
+    "x": 120,
+    "y": 80,
+    "width": 320,
+    "height": 240,
+    "imageWidth": 1536,
+    "imageHeight": 1024,
+    "patchPngBase64": "<base64-tight-rgba-png-patch>",
+    "inpaintMs": 280
+  }
+  ```
+- **Errors**: `400 Bad Request` on missing/invalid image, non-PNG mask, empty mask, or invalid options, `429`, `502`, `503`, `504`.

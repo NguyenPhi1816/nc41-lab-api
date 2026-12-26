@@ -5,6 +5,8 @@ Provides:
   or RMBG-2.0 when NC41_SALIENT_MODEL=briaai/RMBG-2.0 with HF_TOKEN.
 - Interactive point refinement via SAM 2.1 (facebook/sam2.1-hiera-large)
   with cached image embeddings in container RAM and modal.Dict.
+- Object removal & region regeneration via LaMa (big-lama.pt TorchScript)
+  with context-patched RGBA PNG output for lossless frontend retouch layering.
 """
 
 import base64
@@ -21,9 +23,15 @@ import modal
 
 SALIENT_MODEL_ID = os.environ.get("NC41_SALIENT_MODEL", "ZhengPeng7/BiRefNet")
 SAM2_MODEL_ID = os.environ.get("NC41_SAM2_MODEL", "facebook/sam2.1-hiera-large")
+LAMA_MODEL_URL = (
+    "https://github.com/enesmsahin/simple-lama-inpainting/releases/download/"
+    "v0.1.0/big-lama.pt"
+)
+LAMA_MODEL_PATH = "/models/big-lama.pt"
 EMBEDDING_TTL_SECONDS = 30 * 60
 LOCAL_CACHE_MAX_ITEMS = 32
 MAX_IMAGE_EDGE = 1536
+LAMA_MAX_PATCH_EDGE = 1536
 SALIENT_INPUT_SIZE = 1024
 
 app = modal.App("nc41-lab-vision")
@@ -34,6 +42,7 @@ embedding_store = modal.Dict.from_name(
 
 def _download_models() -> None:
     """Bake model weights into the container image at build time."""
+    import urllib.request
     from huggingface_hub import snapshot_download
     from transformers import AutoModelForImageSegmentation
 
@@ -47,6 +56,10 @@ def _download_models() -> None:
         token=hf_token,
     )
     snapshot_download(repo_id=sam2_id, token=hf_token)
+
+    os.makedirs(os.path.dirname(LAMA_MODEL_PATH), exist_ok=True)
+    if not os.path.exists(LAMA_MODEL_PATH):
+        urllib.request.urlretrieve(LAMA_MODEL_URL, LAMA_MODEL_PATH)
 
 
 image = (
@@ -103,6 +116,29 @@ def _encode_mask_png_base64(mask_u8: Any) -> str:
         buf, format="PNG", optimize=False, compress_level=6
     )
     return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _encode_rgba_png_base64(rgba_u8: Any) -> str:
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.fromarray(rgba_u8, mode="RGBA").save(
+        buf, format="PNG", optimize=False, compress_level=6
+    )
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _dilate_binary_mask(mask_bool: Any, radius_px: int) -> Any:
+    import numpy as np
+    import torch
+    import torch.nn.functional as F
+
+    r = int(max(0, min(64, radius_px)))
+    if r == 0:
+        return mask_bool.astype(np.uint8) * 255
+    t = torch.from_numpy(mask_bool.astype(np.float32))[None, None, :, :]
+    dilated = F.max_pool2d(t, kernel_size=2 * r + 1, stride=1, padding=r)
+    return (dilated.squeeze().numpy() > 0.5).astype(np.uint8) * 255
 
 
 def _logits_to_smooth_alpha_u8(logits: Any) -> Any:
@@ -174,6 +210,10 @@ class VisionService:
         self.sam_predictor = SAM2ImagePredictor.from_pretrained(
             self.sam2_model_id, device=str(self.device)
         )
+        self.lama_model = torch.jit.load(
+            LAMA_MODEL_PATH, map_location=self.device
+        )
+        self.lama_model.eval()
         self._local_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
     def _put_cache(self, embedding_id: str, entry: dict[str, Any]) -> None:
@@ -377,6 +417,159 @@ class VisionService:
             "usedAutoMask": False,
         }
 
+    def _run_lama_inpaint(
+        self,
+        pil_img: Any,
+        mask_u8: Any,
+        dilate_px: int,
+        feather_px: int,
+    ) -> dict[str, Any]:
+        import numpy as np
+        import torch
+        import torch.nn.functional as F
+        from fastapi import HTTPException
+        from PIL import Image, ImageFilter
+
+        t0 = time.perf_counter()
+        img_w, img_h = pil_img.size
+
+        if mask_u8.shape != (img_h, img_w):
+            mask_u8 = np.asarray(
+                Image.fromarray(mask_u8, mode="L").resize(
+                    (img_w, img_h), resample=Image.NEAREST
+                ),
+                dtype=np.uint8,
+            )
+
+        raw_bool = mask_u8 >= 128
+        if not np.any(raw_bool):
+            raise HTTPException(status_code=400, detail="EMPTY_MASK")
+
+        dilate_px = int(max(0, min(32, dilate_px)))
+        feather_px = int(max(0, min(32, feather_px)))
+
+        core_mask_u8 = _dilate_binary_mask(raw_bool, dilate_px)
+        alpha_dilate_px = dilate_px + (max(1, feather_px // 2) if feather_px > 0 else 0)
+        alpha_source_u8 = _dilate_binary_mask(raw_bool, alpha_dilate_px)
+
+        ys, xs = np.where(alpha_source_u8 >= 128)
+        if xs.size == 0 or ys.size == 0:
+            raise HTTPException(status_code=400, detail="EMPTY_MASK")
+
+        min_x = int(xs.min())
+        max_x = int(xs.max())
+        min_y = int(ys.min())
+        max_y = int(ys.max())
+        bw = max_x - min_x + 1
+        bh = max_y - min_y + 1
+
+        # Include generous surrounding context so LaMa matches background texture
+        pad = max(128, int(max(bw, bh) * 0.75))
+        if feather_px > 0:
+            pad = max(pad, feather_px * 3)
+
+        x0 = max(0, min_x - pad)
+        y0 = max(0, min_y - pad)
+        x1 = min(img_w, max_x + 1 + pad)
+        y1 = min(img_h, max_y + 1 + pad)
+        patch_w = x1 - x0
+        patch_h = y1 - y0
+
+        patch_img = pil_img.crop((x0, y0, x1, y1))
+        patch_mask_u8 = core_mask_u8[y0:y1, x0:x1]
+        patch_alpha_u8 = alpha_source_u8[y0:y1, x0:x1]
+
+        # Resize oversized patches temporarily for LaMa VRAM/latency, then upscale back
+        longest = max(patch_w, patch_h)
+        if longest > LAMA_MAX_PATCH_EDGE:
+            scale = LAMA_MAX_PATCH_EDGE / longest
+            work_w = max(8, round(patch_w * scale))
+            work_h = max(8, round(patch_h * scale))
+            work_img = patch_img.resize((work_w, work_h), resample=Image.LANCZOS)
+            work_mask_u8 = np.asarray(
+                Image.fromarray(patch_mask_u8, mode="L").resize(
+                    (work_w, work_h), resample=Image.NEAREST
+                ),
+                dtype=np.uint8,
+            )
+        else:
+            work_w, work_h = patch_w, patch_h
+            work_img = patch_img
+            work_mask_u8 = patch_mask_u8
+
+        pad_r = (8 - (work_w % 8)) % 8
+        pad_b = (8 - (work_h % 8)) % 8
+
+        img_np = np.asarray(work_img, dtype=np.float32) / 255.0
+        img_t = torch.from_numpy(img_np).permute(2, 0, 1).unsqueeze(0).to(self.device)
+        mask_t = (
+            torch.from_numpy((work_mask_u8 >= 128).astype(np.float32))
+            .unsqueeze(0)
+            .unsqueeze(0)
+            .to(self.device)
+        )
+
+        if pad_r > 0 or pad_b > 0:
+            pad_mode = "reflect" if (work_w > pad_r and work_h > pad_b) else "replicate"
+            img_t = F.pad(img_t, (0, pad_r, 0, pad_b), mode=pad_mode)
+            mask_t = F.pad(mask_t, (0, pad_r, 0, pad_b), mode="constant", value=0.0)
+
+        with torch.inference_mode():
+            out_t = self.lama_model(img_t, mask_t)
+
+        out_np = (
+            out_t[0, :, :work_h, :work_w]
+            .detach()
+            .float()
+            .clamp(0.0, 1.0)
+            .permute(1, 2, 0)
+            .cpu()
+            .numpy()
+        )
+        out_rgb_u8 = np.round(out_np * 255.0).astype(np.uint8)
+
+        if (work_w, work_h) != (patch_w, patch_h):
+            out_rgb_u8 = np.asarray(
+                Image.fromarray(out_rgb_u8, mode="RGB").resize(
+                    (patch_w, patch_h), resample=Image.LANCZOS
+                ),
+                dtype=np.uint8,
+            )
+
+        if feather_px > 0:
+            alpha_img = Image.fromarray(patch_alpha_u8, mode="L").filter(
+                ImageFilter.GaussianBlur(radius=max(0.5, feather_px * 0.5))
+            )
+            soft_alpha_u8 = np.asarray(alpha_img, dtype=np.uint8)
+        else:
+            soft_alpha_u8 = patch_alpha_u8
+
+        # Return only the tight region where soft alpha is non-zero to shrink payload
+        ays, axs = np.where(soft_alpha_u8 > 0)
+        if axs.size == 0 or ays.size == 0:
+            raise HTTPException(status_code=400, detail="EMPTY_MASK")
+
+        tx0 = int(axs.min())
+        ty0 = int(ays.min())
+        tx1 = int(axs.max()) + 1
+        ty1 = int(ays.max()) + 1
+
+        tight_rgb = out_rgb_u8[ty0:ty1, tx0:tx1]
+        tight_a = soft_alpha_u8[ty0:ty1, tx0:tx1, None]
+        tight_rgba = np.concatenate([tight_rgb, tight_a], axis=2)
+
+        inpaint_ms = round((time.perf_counter() - t0) * 1000)
+        return {
+            "x": x0 + tx0,
+            "y": y0 + ty0,
+            "width": tx1 - tx0,
+            "height": ty1 - ty0,
+            "imageWidth": img_w,
+            "imageHeight": img_h,
+            "patchPngBase64": _encode_rgba_png_base64(tight_rgba),
+            "inpaintMs": inpaint_ms,
+        }
+
     @modal.asgi_app()
     def web_app(self) -> Any:
         import numpy as np
@@ -405,6 +598,7 @@ class VisionService:
                 "device": str(self.device),
                 "salientModel": self.salient_model_id,
                 "samModel": self.sam2_model_id,
+                "lamaModel": "big-lama.pt",
             }
 
         @api.post("/subject-mask/encode")
@@ -557,5 +751,52 @@ class VisionService:
                 "embeddingId": payload.embeddingId,
                 **decoded,
             }
+
+        @api.post("/inpaint")
+        async def inpaint_object_removal(
+            image: UploadFile = File(...),
+            mask: UploadFile = File(...),
+            options: Optional[str] = Form(default=None),
+            authorization: Optional[str] = Header(default=None),
+        ) -> dict[str, Any]:
+            _verify_bearer(authorization)
+
+            img_bytes = await image.read()
+            mask_bytes = await mask.read()
+            if not img_bytes or not mask_bytes:
+                raise HTTPException(
+                    status_code=400, detail="EMPTY_IMAGE_OR_MASK"
+                )
+
+            dilate_px = 6
+            feather_px = 8
+            if options:
+                try:
+                    loaded = json.loads(options)
+                    if isinstance(loaded, dict):
+                        if "dilatePx" in loaded:
+                            dilate_px = int(loaded["dilatePx"])
+                        if "featherPx" in loaded:
+                            feather_px = int(loaded["featherPx"])
+                except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                    raise HTTPException(
+                        status_code=400, detail="INVALID_OPTIONS_JSON"
+                    ) from exc
+
+            try:
+                pil_img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+                pil_mask = Image.open(io.BytesIO(mask_bytes)).convert("L")
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=400, detail="INVALID_IMAGE_OR_MASK"
+                ) from exc
+
+            mask_u8 = np.asarray(pil_mask, dtype=np.uint8)
+            return self._run_lama_inpaint(
+                pil_img,
+                mask_u8,
+                dilate_px=dilate_px,
+                feather_px=feather_px,
+            )
 
         return api
