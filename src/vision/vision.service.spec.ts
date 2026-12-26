@@ -246,10 +246,11 @@ describe('VisionService', () => {
       'Bearer secret-123',
     );
     const body = init.body as FormData;
-    const forwardedOpts = JSON.parse(String(body.get('options'))) as Record<
-      string,
-      unknown
-    >;
+    const rawOptions = body.get('options');
+    if (typeof rawOptions !== 'string') {
+      throw new Error('Expected options field to be a JSON string');
+    }
+    const forwardedOpts = JSON.parse(rawOptions) as Record<string, unknown>;
     expect(forwardedOpts).toEqual({ dilatePx: 10, featherPx: 8 });
   });
 

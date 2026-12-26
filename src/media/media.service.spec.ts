@@ -307,7 +307,11 @@ describe('MediaService (Google Drive Picker Import)', () => {
 
   it('rejects non-RAW files including JPEG, PNG, PDFs and SVGs', async () => {
     for (const file of [
-      { id: '1JpegFileId1234567890', name: 'photo.jpg', mimeType: 'image/jpeg' },
+      {
+        id: '1JpegFileId1234567890',
+        name: 'photo.jpg',
+        mimeType: 'image/jpeg',
+      },
       { id: '1PngFileId12345678901', name: 'photo.png', mimeType: 'image/png' },
       {
         id: '1PdfDocumentFileId12345',
