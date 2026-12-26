@@ -17,6 +17,8 @@ function makeConfig(overrides?: Record<string, unknown>): ConfigService {
     'vision.modalBaseUrl': 'https://test.modal.run',
     'vision.modalInternalSecret': 'secret-123',
     'vision.timeoutMs': 15_000,
+    'vision.fluxFillBaseUrl': 'https://flux-test.modal.run',
+    'vision.fluxFillTimeoutMs': 180_000,
     ...overrides,
   };
   return {
@@ -202,5 +204,89 @@ describe('VisionService', () => {
       'Bearer secret-123',
     );
     expect(init.body).toBeInstanceOf(FormData);
+  });
+
+  it('routes generative inpaint requests to MODAL_FLUX_FILL_BASE_URL without touching subject-mask endpoint', async () => {
+    const mockPatch = {
+      x: 100,
+      y: 60,
+      width: 300,
+      height: 220,
+      imageWidth: 1536,
+      imageHeight: 1024,
+      patchPngBase64: 'iVBORw0KGgo=',
+      inpaintMs: 6500,
+    };
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(mockPatch),
+    });
+    global.fetch = fetchMock;
+
+    const service = new VisionService(makeConfig());
+    const file = {
+      buffer: VALID_PNG_BYTES,
+      mimetype: 'image/png',
+      originalname: 'source.png',
+      size: VALID_PNG_BYTES.length,
+    };
+
+    const result = await service.inpaintObject(
+      file,
+      file,
+      JSON.stringify({ mode: 'generative', dilatePx: 10, featherPx: 8 }),
+      '10.0.0.7',
+    );
+
+    expect(result).toEqual(mockPatch);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://flux-test.modal.run/inpaint');
+    expect(init.method).toBe('POST');
+    expect((init.headers as Record<string, string>)['Authorization']).toBe(
+      'Bearer secret-123',
+    );
+    const body = init.body as FormData;
+    const forwardedOpts = JSON.parse(String(body.get('options'))) as Record<
+      string,
+      unknown
+    >;
+    expect(forwardedOpts).toEqual({ dilatePx: 10, featherPx: 8 });
+  });
+
+  it('throws ServiceUnavailableException when generative mode is requested without MODAL_FLUX_FILL_BASE_URL', async () => {
+    const service = new VisionService(
+      makeConfig({ 'vision.fluxFillBaseUrl': '' }),
+    );
+    const file = {
+      buffer: VALID_PNG_BYTES,
+      mimetype: 'image/png',
+      originalname: 'source.png',
+      size: VALID_PNG_BYTES.length,
+    };
+
+    await expect(
+      service.inpaintObject(
+        file,
+        file,
+        JSON.stringify({ mode: 'generative' }),
+        '10.0.0.8',
+      ),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('warms up FLUX.1 Fill endpoint independently via warmupFluxFill', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ status: 'ok' }),
+    });
+    global.fetch = fetchMock;
+
+    const service = new VisionService(makeConfig());
+    const result = await service.warmupFluxFill('10.0.0.9');
+
+    expect(result).toEqual({ ok: true, status: 'ok' });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://flux-test.modal.run/health');
+    expect(init.method).toBe('GET');
   });
 });

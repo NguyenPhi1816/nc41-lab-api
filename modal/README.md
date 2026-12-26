@@ -60,3 +60,37 @@ MODAL_VISION_TIMEOUT_MS=60000
 ```bash
 modal serve modal/vision_app.py
 ```
+
+---
+
+## 6. Generative Object Removal (`modal/flux_fill_app.py` — FLUX.1 Fill on L40S)
+
+Separate serverless app dedicated **strictly** to generative object removal (`mode: "generative"`). Subject masking (`BiRefNet + SAM 2.1`) and fast removal (`LaMa`) remain on the cheaper `T4` app above (`modal/vision_app.py`).
+
+### Prerequisites
+
+1. Accept the license on Hugging Face for [`black-forest-labs/FLUX.1-Fill-dev`](https://huggingface.co/black-forest-labs/FLUX.1-Fill-dev) (note: non-commercial license).
+2. Add your `HF_TOKEN` to `nc41-modal-secret` alongside `MODAL_INTERNAL_SECRET`:
+
+```bash
+modal secret create nc41-modal-secret --force \
+  MODAL_INTERNAL_SECRET="<your-long-random-secret>" \
+  HF_TOKEN="hf_..."
+```
+
+### Deploy
+
+```bash
+modal deploy modal/flux_fill_app.py
+```
+
+Model weights are cached automatically in the persistent Modal Volume `nc41-hf-cache` on the first cold start (subsequent cold starts skip downloading).
+
+Set the printed URL in `nc41-lab-api/.env` (and Render dashboard for production):
+
+```env
+MODAL_FLUX_FILL_BASE_URL=https://<workspace>--nc41-lab-flux-fill-fluxfillservice-web-app.modal.run
+MODAL_FLUX_FILL_TIMEOUT_MS=180000
+```
+
+> **Cost tip**: The app uses `gpu="L40S"` with `scaledown_window=60` and is only warmed up when the user selects **Tái tạo AI** inside the **Xóa vật thể** tool. Set a Spending Limit in Modal Dashboard if you want to stay strictly inside the $30/month free Starter credit.

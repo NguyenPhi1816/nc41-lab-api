@@ -39,6 +39,8 @@ export interface AppConfig {
     modalBaseUrl: string;
     modalInternalSecret: string;
     timeoutMs: number;
+    fluxFillBaseUrl: string;
+    fluxFillTimeoutMs: number;
   };
 }
 
@@ -174,6 +176,14 @@ export default (): AppConfig => {
       timeoutMs:
         Number.parseInt(process.env.MODAL_VISION_TIMEOUT_MS ?? '60000', 10) ||
         60000,
+      fluxFillBaseUrl: (
+        process.env.MODAL_FLUX_FILL_BASE_URL?.trim() || ''
+      ).replace(/\/+$/, ''),
+      fluxFillTimeoutMs:
+        Number.parseInt(
+          process.env.MODAL_FLUX_FILL_TIMEOUT_MS ?? '180000',
+          10,
+        ) || 180000,
     },
   };
 };

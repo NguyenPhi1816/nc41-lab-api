@@ -44,6 +44,19 @@ export class VisionController {
     return this.visionService.warmup(clientIp);
   }
 
+  @Post('inpaint/warmup')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Warm up the dedicated Modal.com FLUX.1 Fill GPU container (generative object removal)',
+  })
+  @ApiOkResponse({ type: VisionWarmupResponseDto })
+  async warmupFluxFill(
+    @Ip() clientIp: string,
+  ): Promise<VisionWarmupResponseDto> {
+    return this.visionService.warmupFluxFill(clientIp);
+  }
+
   @Post('subject-mask/encode')
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(
@@ -129,7 +142,8 @@ export class VisionController {
         },
         options: {
           type: 'string',
-          description: 'Optional JSON string: { dilatePx?, featherPx? }',
+          description:
+            'Optional JSON string: { mode?: "fast" | "generative", dilatePx?, featherPx?, prompt? }',
         },
       },
       required: ['image', 'mask'],
@@ -137,7 +151,7 @@ export class VisionController {
   })
   @ApiOperation({
     summary:
-      'Remove unwanted objects using LaMa and return a lossless RGBA feather patch',
+      'Remove unwanted objects using LaMa (fast) or FLUX.1 Fill (generative) and return a lossless RGBA feather patch',
   })
   @ApiOkResponse({ type: VisionInpaintResponseDto })
   async inpaintObject(

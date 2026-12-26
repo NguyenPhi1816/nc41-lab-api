@@ -29,10 +29,11 @@ export interface UploadedVisionImage {
   size: number;
 }
 
-type RateBucket = 'warmup' | 'encode' | 'decode' | 'inpaint';
+type RateBucket = 'warmup' | 'inpaintWarmup' | 'encode' | 'decode' | 'inpaint';
 
 const RATE_LIMITS: Record<RateBucket, { max: number; windowMs: number }> = {
   warmup: { max: 12, windowMs: 60_000 },
+  inpaintWarmup: { max: 12, windowMs: 60_000 },
   encode: { max: 25, windowMs: 60_000 },
   decode: { max: 90, windowMs: 60_000 },
   inpaint: { max: 15, windowMs: 60_000 },
@@ -104,6 +105,30 @@ export class VisionService {
       baseUrl: baseUrl.replace(/\/+$/, ''),
       secret,
       timeoutMs: Math.max(5_000, timeoutMs),
+    };
+  }
+
+  private getFluxFillConfig(): {
+    baseUrl: string;
+    secret: string;
+    timeoutMs: number;
+  } {
+    const baseUrl =
+      this.configService.get<string>('vision.fluxFillBaseUrl')?.trim() || '';
+    const secret =
+      this.configService.get<string>('vision.modalInternalSecret')?.trim() ||
+      '';
+    const timeoutMs =
+      this.configService.get<number>('vision.fluxFillTimeoutMs') ?? 180_000;
+    if (!baseUrl) {
+      throw new ServiceUnavailableException(
+        'Chế độ tái tạo AI (FLUX.1 Fill) chưa được cấu hình (MODAL_FLUX_FILL_BASE_URL).',
+      );
+    }
+    return {
+      baseUrl: baseUrl.replace(/\/+$/, ''),
+      secret,
+      timeoutMs: Math.max(10_000, timeoutMs),
     };
   }
 
@@ -259,6 +284,24 @@ export class VisionService {
     }
   }
 
+  async warmupFluxFill(clientIp: string): Promise<VisionWarmupResponseDto> {
+    this.enforceRateLimit('inpaintWarmup', clientIp);
+    const { baseUrl, secret, timeoutMs } = this.getFluxFillConfig();
+    try {
+      const res = await fetch(`${baseUrl}/health`, {
+        method: 'GET',
+        headers: this.buildHeaders(secret),
+        signal: AbortSignal.timeout(Math.min(timeoutMs, 90_000)),
+      });
+      if (!res.ok) {
+        await this.throwForBadResponse(res, 'flux_fill_warmup');
+      }
+      return { ok: true, status: 'ok' };
+    } catch (err) {
+      this.mapUpstreamError(err, 'flux_fill_warmup');
+    }
+  }
+
   async encodeSubjectMask(
     file: UploadedVisionImage | undefined,
     rawOptions: string | undefined,
@@ -370,7 +413,10 @@ export class VisionService {
     }
 
     const validatedOptions = this.parseInpaintOptions(rawOptions);
-    const { baseUrl, secret, timeoutMs } = this.getModalConfig();
+    const isGenerative = validatedOptions.mode === 'generative';
+    const { baseUrl, secret, timeoutMs } = isGenerative
+      ? this.getFluxFillConfig()
+      : this.getModalConfig();
 
     const imgExt =
       imageMime === 'image/png'
@@ -389,10 +435,23 @@ export class VisionService {
       new Blob([new Uint8Array(maskFile.buffer)], { type: 'image/png' }),
       'mask.png',
     );
-    if (Object.keys(validatedOptions).length > 0) {
-      formData.append('options', JSON.stringify(validatedOptions));
+    const upstreamOptions: Record<string, unknown> = {};
+    if (validatedOptions.dilatePx !== undefined) {
+      upstreamOptions.dilatePx = validatedOptions.dilatePx;
+    }
+    if (validatedOptions.featherPx !== undefined) {
+      upstreamOptions.featherPx = validatedOptions.featherPx;
+    }
+    if (isGenerative && validatedOptions.prompt !== undefined) {
+      upstreamOptions.prompt = validatedOptions.prompt;
+    }
+    if (Object.keys(upstreamOptions).length > 0) {
+      formData.append('options', JSON.stringify(upstreamOptions));
     }
 
+    const upstreamContext = isGenerative
+      ? 'flux_fill_inpaint'
+      : 'vision_inpaint';
     try {
       const res = await fetch(`${baseUrl}/inpaint`, {
         method: 'POST',
@@ -401,11 +460,11 @@ export class VisionService {
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) {
-        await this.throwForBadResponse(res, 'vision_inpaint');
+        await this.throwForBadResponse(res, upstreamContext);
       }
       return (await res.json()) as VisionInpaintResponseDto;
     } catch (err) {
-      this.mapUpstreamError(err, 'vision_inpaint');
+      this.mapUpstreamError(err, upstreamContext);
     }
   }
 }

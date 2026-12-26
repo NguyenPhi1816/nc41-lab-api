@@ -38,3 +38,7 @@ services:
         sync: false
       - key: MODAL_VISION_TIMEOUT_MS
         value: "60000"
+      - key: MODAL_FLUX_FILL_BASE_URL
+        sync: false
+      - key: MODAL_FLUX_FILL_TIMEOUT_MS
+        value: "180000"

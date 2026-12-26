@@ -158,6 +158,16 @@ export class VisionDecodeResponseDto {
 }
 
 export class InpaintOptionsDto {
+  @ApiPropertyOptional({
+    example: 'fast',
+    enum: ['fast', 'generative'],
+    description:
+      'fast = LaMa on T4 (default), generative = FLUX.1 Fill on L40S for complex object removal',
+  })
+  @IsOptional()
+  @IsIn(['fast', 'generative'])
+  mode?: 'fast' | 'generative';
+
   @ApiPropertyOptional({ example: 6, minimum: 0, maximum: 32 })
   @IsOptional()
   @IsInt()
@@ -171,6 +181,16 @@ export class InpaintOptionsDto {
   @Min(0)
   @Max(32)
   featherPx?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Optional short prompt used only when mode is "generative" (FLUX.1 Fill)',
+    maxLength: 300,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  prompt?: string;
 }
 
 export class VisionInpaintResponseDto {

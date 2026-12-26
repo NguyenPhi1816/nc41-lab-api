@@ -1,20 +1,23 @@
 # Vision API (`/api/v1/vision`)
 
-Proxy endpoints forwarding subject-detection and object-removal requests from NC41 Lab clients to the serverless Modal.com GPU service (**BiRefNet** auto-mask + **SAM 2.1** interactive point refinement + **LaMa** lossless patch inpainting).
+Proxy endpoints forwarding subject-detection and object-removal requests from NC41 Lab clients to the serverless Modal.com GPU services (**BiRefNet** auto-mask + **SAM 2.1** interactive point refinement + **LaMa** fast removal on `T4`, and **FLUX.1 Fill** generative object removal on `L40S`).
 
 ## Configuration
 
 | Environment Variable | Default | Description |
 | --- | --- | --- |
-| `MODAL_VISION_BASE_URL` | `""` | Deployed Modal ASGI base URL (without trailing slash) |
+| `MODAL_VISION_BASE_URL` | `""` | Deployed Modal ASGI base URL for `modal/vision_app.py` (without trailing slash) |
 | `MODAL_INTERNAL_SECRET` | `""` | Shared Bearer secret sent to Modal (`Authorization: Bearer <secret>`) |
-| `MODAL_VISION_TIMEOUT_MS` | `60000` | Upstream timeout in milliseconds |
+| `MODAL_VISION_TIMEOUT_MS` | `60000` | Upstream timeout in milliseconds for `vision_app.py` |
+| `MODAL_FLUX_FILL_BASE_URL` | `""` | Deployed Modal ASGI base URL for `modal/flux_fill_app.py` (generative object removal only) |
+| `MODAL_FLUX_FILL_TIMEOUT_MS` | `180000` | Upstream timeout in milliseconds for `flux_fill_app.py` |
 
 ## Auth & Rate Limits
 
 Endpoints are public so both Guest and signed-in users can use subject detection. Requests are rate-limited per client IP using a 60-second sliding window:
 
 - `POST /api/v1/vision/warmup`: 12 req/min
+- `POST /api/v1/vision/inpaint/warmup`: 12 req/min
 - `POST /api/v1/vision/subject-mask/encode`: 25 req/min
 - `POST /api/v1/vision/subject-mask/decode`: 90 req/min
 - `POST /api/v1/vision/inpaint`: 15 req/min
@@ -25,6 +28,12 @@ Endpoints are public so both Guest and signed-in users can use subject detection
 - **Auth**: Public
 - **Response (`200 OK`)**: `{ "ok": true, "status": "ok" }`
 - **Errors**: `429 Too Many Requests`, `502 Bad Gateway`, `503 Service Unavailable`, `504 Gateway Timeout`.
+
+### `POST /api/v1/vision/inpaint/warmup`
+- **Auth**: Public
+- **Purpose**: Warms up only the dedicated `FLUX.1 Fill` (`L40S`) container when the user selects **Tái tạo AI** inside the object removal tool.
+- **Response (`200 OK`)**: `{ "ok": true, "status": "ok" }`
+- **Errors**: `429 Too Many Requests`, `502 Bad Gateway`, `503 Service Unavailable` (if `MODAL_FLUX_FILL_BASE_URL` is unset), `504 Gateway Timeout`.
 
 ### `POST /api/v1/vision/subject-mask/encode`
 - **Auth**: Public
@@ -78,7 +87,7 @@ Endpoints are public so both Guest and signed-in users can use subject detection
 - **Body**: `multipart/form-data`
   - `image` (required): Clean ungraded source image (JPEG, PNG, or WebP, max 4 MB).
   - `mask` (required): 8-bit grayscale PNG removal mask (white `>= 128` = remove, max 4 MB).
-  - `options` (optional JSON string): `{ "dilatePx"?: number (0..32, default 6), "featherPx"?: number (0..32, default 8) }`.
+  - `options` (optional JSON string): `{ "mode"?: "fast" | "generative", "dilatePx"?: number (0..32), "featherPx"?: number (0..32), "prompt"?: string (max 300 chars, generative only) }`. Default `mode` is `"fast"` (LaMa on `T4`); `"generative"` routes to `MODAL_FLUX_FILL_BASE_URL` (FLUX.1 Fill on `L40S`).
 - **Response (`200 OK`)**:
   ```json
   {
