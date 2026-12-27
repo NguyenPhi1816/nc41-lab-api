@@ -6,18 +6,13 @@ import {
   HttpStatus,
   Injectable,
   Logger,
-  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import {
-  DecodeSubjectMaskDto,
-  EncodeSubjectMaskOptionsDto,
   InpaintOptionsDto,
-  VisionDecodeResponseDto,
-  VisionEncodeResponseDto,
   VisionInpaintResponseDto,
   VisionWarmupResponseDto,
 } from './dto/subject-mask.dto';
@@ -29,13 +24,10 @@ export interface UploadedVisionImage {
   size: number;
 }
 
-type RateBucket = 'warmup' | 'inpaintWarmup' | 'encode' | 'decode' | 'inpaint';
+type RateBucket = 'inpaintWarmup' | 'inpaint';
 
 const RATE_LIMITS: Record<RateBucket, { max: number; windowMs: number }> = {
-  warmup: { max: 12, windowMs: 60_000 },
   inpaintWarmup: { max: 12, windowMs: 60_000 },
-  encode: { max: 25, windowMs: 60_000 },
-  decode: { max: 90, windowMs: 60_000 },
   inpaint: { max: 15, windowMs: 60_000 },
 };
 
@@ -84,30 +76,6 @@ export class VisionService {
 
   constructor(private readonly configService: ConfigService) {}
 
-  private getModalConfig(): {
-    baseUrl: string;
-    secret: string;
-    timeoutMs: number;
-  } {
-    const baseUrl =
-      this.configService.get<string>('vision.modalBaseUrl')?.trim() || '';
-    const secret =
-      this.configService.get<string>('vision.modalInternalSecret')?.trim() ||
-      '';
-    const timeoutMs =
-      this.configService.get<number>('vision.timeoutMs') ?? 60_000;
-    if (!baseUrl) {
-      throw new ServiceUnavailableException(
-        'Dịch vụ tách chủ thể AI chưa được cấu hình (MODAL_VISION_BASE_URL).',
-      );
-    }
-    return {
-      baseUrl: baseUrl.replace(/\/+$/, ''),
-      secret,
-      timeoutMs: Math.max(5_000, timeoutMs),
-    };
-  }
-
   private getFluxFillConfig(): {
     baseUrl: string;
     secret: string;
@@ -132,16 +100,10 @@ export class VisionService {
     };
   }
 
-  private buildHeaders(
-    secret: string,
-    includeJson = false,
-  ): Record<string, string> {
+  private buildHeaders(secret: string): Record<string, string> {
     const headers: Record<string, string> = {};
     if (secret) {
       headers['Authorization'] = `Bearer ${secret}`;
-    }
-    if (includeJson) {
-      headers['Content-Type'] = 'application/json';
     }
     return headers;
   }
@@ -172,30 +134,6 @@ export class VisionService {
     }
     recent.push(now);
     this.rateHits.set(key, recent);
-  }
-
-  private parseEncodeOptions(rawOptions?: string): EncodeSubjectMaskOptionsDto {
-    if (!rawOptions || !rawOptions.trim()) {
-      return {};
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(rawOptions);
-    } catch {
-      throw new BadRequestException('Tùy chọn phân tích ảnh không hợp lệ.');
-    }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new BadRequestException('Tùy chọn phân tích ảnh không hợp lệ.');
-    }
-    const dto = plainToInstance(EncodeSubjectMaskOptionsDto, parsed);
-    const errors = validateSync(dto, {
-      whitelist: true,
-      forbidNonWhitelisted: true,
-    });
-    if (errors.length > 0) {
-      throw new BadRequestException('Tùy chọn phân tích ảnh không hợp lệ.');
-    }
-    return dto;
   }
 
   private parseInpaintOptions(rawOptions?: string): InpaintOptionsDto {
@@ -241,7 +179,7 @@ export class VisionService {
       error: err instanceof Error ? err.message : String(err),
     });
     throw new BadGatewayException(
-      'Không thể kết nối tới dịch vụ tách chủ thể AI.',
+      'Không thể kết nối tới dịch vụ xóa vật thể AI.',
     );
   }
 
@@ -255,33 +193,12 @@ export class VisionService {
       status: res.status,
       detail: bodyText.slice(0, 300),
     });
-    if (res.status === 404) {
-      throw new NotFoundException('EMBEDDING_EXPIRED');
-    }
     if (res.status === 400) {
       throw new BadRequestException('Ảnh hoặc dữ liệu gửi lên không hợp lệ.');
     }
     throw new BadGatewayException(
-      'Dịch vụ tách chủ thể AI gặp lỗi tạm thời, vui lòng thử lại.',
+      'Dịch vụ xóa vật thể AI gặp lỗi tạm thời, vui lòng thử lại.',
     );
-  }
-
-  async warmup(clientIp: string): Promise<VisionWarmupResponseDto> {
-    this.enforceRateLimit('warmup', clientIp);
-    const { baseUrl, secret, timeoutMs } = this.getModalConfig();
-    try {
-      const res = await fetch(`${baseUrl}/health`, {
-        method: 'GET',
-        headers: this.buildHeaders(secret),
-        signal: AbortSignal.timeout(Math.min(timeoutMs, 30_000)),
-      });
-      if (!res.ok) {
-        await this.throwForBadResponse(res, 'vision_warmup');
-      }
-      return { ok: true, status: 'ok' };
-    } catch (err) {
-      this.mapUpstreamError(err, 'vision_warmup');
-    }
   }
 
   async warmupFluxFill(clientIp: string): Promise<VisionWarmupResponseDto> {
@@ -299,84 +216,6 @@ export class VisionService {
       return { ok: true, status: 'ok' };
     } catch (err) {
       this.mapUpstreamError(err, 'flux_fill_warmup');
-    }
-  }
-
-  async encodeSubjectMask(
-    file: UploadedVisionImage | undefined,
-    rawOptions: string | undefined,
-    clientIp: string,
-  ): Promise<VisionEncodeResponseDto> {
-    this.enforceRateLimit('encode', clientIp);
-    if (!file || !file.buffer || file.buffer.length === 0) {
-      throw new BadRequestException('Vui lòng gửi kèm file ảnh cần tách.');
-    }
-    if (file.buffer.length > MAX_UPLOAD_BYTES) {
-      throw new BadRequestException('Ảnh phân tích vượt quá dung lượng 4 MB.');
-    }
-    const detectedMime = detectAllowedImageMime(file.buffer);
-    if (!detectedMime) {
-      throw new BadRequestException(
-        'Chỉ hỗ trợ định dạng ảnh JPEG, PNG hoặc WebP.',
-      );
-    }
-
-    const validatedOptions = this.parseEncodeOptions(rawOptions);
-    const { baseUrl, secret, timeoutMs } = this.getModalConfig();
-
-    const formData = new FormData();
-    const bytes = new Uint8Array(file.buffer);
-    const ext =
-      detectedMime === 'image/png'
-        ? 'png'
-        : detectedMime === 'image/webp'
-          ? 'webp'
-          : 'jpg';
-    formData.append(
-      'file',
-      new Blob([bytes], { type: detectedMime }),
-      `subject.${ext}`,
-    );
-    if (Object.keys(validatedOptions).length > 0) {
-      formData.append('options', JSON.stringify(validatedOptions));
-    }
-
-    try {
-      const res = await fetch(`${baseUrl}/subject-mask/encode`, {
-        method: 'POST',
-        headers: this.buildHeaders(secret),
-        body: formData,
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (!res.ok) {
-        await this.throwForBadResponse(res, 'vision_encode');
-      }
-      return (await res.json()) as VisionEncodeResponseDto;
-    } catch (err) {
-      this.mapUpstreamError(err, 'vision_encode');
-    }
-  }
-
-  async decodeSubjectMask(
-    dto: DecodeSubjectMaskDto,
-    clientIp: string,
-  ): Promise<VisionDecodeResponseDto> {
-    this.enforceRateLimit('decode', clientIp);
-    const { baseUrl, secret, timeoutMs } = this.getModalConfig();
-
-    try {
-      const res = await fetch(`${baseUrl}/subject-mask/decode`, {
-        method: 'POST',
-        headers: this.buildHeaders(secret, true),
-        body: JSON.stringify(dto),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (!res.ok) {
-        await this.throwForBadResponse(res, 'vision_decode');
-      }
-      return (await res.json()) as VisionDecodeResponseDto;
-    } catch (err) {
-      this.mapUpstreamError(err, 'vision_decode');
     }
   }
 
@@ -413,10 +252,7 @@ export class VisionService {
     }
 
     const validatedOptions = this.parseInpaintOptions(rawOptions);
-    const isGenerative = validatedOptions.mode === 'generative';
-    const { baseUrl, secret, timeoutMs } = isGenerative
-      ? this.getFluxFillConfig()
-      : this.getModalConfig();
+    const { baseUrl, secret, timeoutMs } = this.getFluxFillConfig();
 
     const imgExt =
       imageMime === 'image/png'
@@ -442,16 +278,13 @@ export class VisionService {
     if (validatedOptions.featherPx !== undefined) {
       upstreamOptions.featherPx = validatedOptions.featherPx;
     }
-    if (isGenerative && validatedOptions.prompt !== undefined) {
+    if (validatedOptions.prompt !== undefined) {
       upstreamOptions.prompt = validatedOptions.prompt;
     }
     if (Object.keys(upstreamOptions).length > 0) {
       formData.append('options', JSON.stringify(upstreamOptions));
     }
 
-    const upstreamContext = isGenerative
-      ? 'flux_fill_inpaint'
-      : 'vision_inpaint';
     try {
       const res = await fetch(`${baseUrl}/inpaint`, {
         method: 'POST',
@@ -460,11 +293,11 @@ export class VisionService {
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) {
-        await this.throwForBadResponse(res, upstreamContext);
+        await this.throwForBadResponse(res, 'flux_fill_inpaint');
       }
       return (await res.json()) as VisionInpaintResponseDto;
     } catch (err) {
-      this.mapUpstreamError(err, upstreamContext);
+      this.mapUpstreamError(err, 'flux_fill_inpaint');
     }
   }
 }

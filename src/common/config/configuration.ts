@@ -36,9 +36,7 @@ export interface AppConfig {
     tokenExpiresIn: string;
   };
   vision: {
-    modalBaseUrl: string;
     modalInternalSecret: string;
-    timeoutMs: number;
     fluxFillBaseUrl: string;
     fluxFillTimeoutMs: number;
   };
@@ -168,14 +166,7 @@ export default (): AppConfig => {
       tokenExpiresIn: process.env.ADMIN_JWT_EXPIRES_IN?.trim() || '12h',
     },
     vision: {
-      modalBaseUrl: (process.env.MODAL_VISION_BASE_URL?.trim() || '').replace(
-        /\/+$/,
-        '',
-      ),
       modalInternalSecret: process.env.MODAL_INTERNAL_SECRET?.trim() || '',
-      timeoutMs:
-        Number.parseInt(process.env.MODAL_VISION_TIMEOUT_MS ?? '60000', 10) ||
-        60000,
       fluxFillBaseUrl: (
         process.env.MODAL_FLUX_FILL_BASE_URL?.trim() || ''
       ).replace(/\/+$/, ''),

@@ -2,7 +2,6 @@ import {
   BadRequestException,
   HttpException,
   HttpStatus,
-  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -14,9 +13,7 @@ const VALID_PNG_BYTES = Buffer.from([
 
 function makeConfig(overrides?: Record<string, unknown>): ConfigService {
   const values: Record<string, unknown> = {
-    'vision.modalBaseUrl': 'https://test.modal.run',
     'vision.modalInternalSecret': 'secret-123',
-    'vision.timeoutMs': 15_000,
     'vision.fluxFillBaseUrl': 'https://flux-test.modal.run',
     'vision.fluxFillTimeoutMs': 180_000,
     ...overrides,
@@ -32,111 +29,6 @@ describe('VisionService', () => {
   afterEach(() => {
     global.fetch = originalFetch;
     jest.restoreAllMocks();
-  });
-
-  it('throws ServiceUnavailableException when MODAL_VISION_BASE_URL is not configured', async () => {
-    const service = new VisionService(
-      makeConfig({ 'vision.modalBaseUrl': '' }),
-    );
-    await expect(service.warmup('127.0.0.1')).rejects.toBeInstanceOf(
-      ServiceUnavailableException,
-    );
-  });
-
-  it('rejects non-image uploads with invalid magic bytes', async () => {
-    const service = new VisionService(makeConfig());
-    const badFile = {
-      buffer: Buffer.from('not-a-valid-image-file'),
-      mimetype: 'image/png',
-      originalname: 'fake.png',
-      size: 22,
-    };
-    await expect(
-      service.encodeSubjectMask(badFile, undefined, '127.0.0.1'),
-    ).rejects.toBeInstanceOf(BadRequestException);
-  });
-
-  it('forwards valid PNG upload to Modal with bearer auth header', async () => {
-    const mockPayload = {
-      embeddingId: 'emb-1',
-      width: 640,
-      height: 480,
-      maskPngBase64: 'AAAA',
-      score: 0.95,
-      bbox: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 },
-      encodeMs: 120,
-      decodeMs: 0,
-      usedAutoMask: true,
-    };
-    const fetchMock = jest.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve(mockPayload),
-    });
-    global.fetch = fetchMock;
-
-    const service = new VisionService(makeConfig());
-    const file = {
-      buffer: VALID_PNG_BYTES,
-      mimetype: 'image/png',
-      originalname: 'subject.png',
-      size: VALID_PNG_BYTES.length,
-    };
-
-    const result = await service.encodeSubjectMask(
-      file,
-      JSON.stringify({ useAutoMaskBase: true }),
-      '10.0.0.1',
-    );
-
-    expect(result).toEqual(mockPayload);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://test.modal.run/subject-mask/encode');
-    expect(init.method).toBe('POST');
-    expect((init.headers as Record<string, string>)['Authorization']).toBe(
-      'Bearer secret-123',
-    );
-    expect(init.body).toBeInstanceOf(FormData);
-  });
-
-  it('maps upstream 404 to NotFoundException(EMBEDDING_EXPIRED) on decode', async () => {
-    global.fetch = jest.fn().mockResolvedValue({
-      ok: false,
-      status: 404,
-      text: () => Promise.resolve('{"detail":"EMBEDDING_EXPIRED"}'),
-    });
-
-    const service = new VisionService(makeConfig());
-    await expect(
-      service.decodeSubjectMask(
-        {
-          embeddingId: 'missing-id',
-          points: [{ x: 0.5, y: 0.5, label: 1 }],
-        },
-        '10.0.0.2',
-      ),
-    ).rejects.toBeInstanceOf(NotFoundException);
-  });
-
-  it('enforces per-IP rate limiting on warmup', async () => {
-    global.fetch = jest.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ status: 'ok' }),
-    });
-
-    const service = new VisionService(makeConfig());
-    for (let i = 0; i < 12; i++) {
-      await service.warmup('192.168.1.99');
-    }
-    try {
-      await service.warmup('192.168.1.99');
-      fail('Expected HttpException 429');
-    } catch (err) {
-      expect(err).toBeInstanceOf(HttpException);
-      expect((err as HttpException).getStatus()).toBe(
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
   });
 
   it('rejects non-PNG mask uploads on inpaint', async () => {
@@ -164,23 +56,26 @@ describe('VisionService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('forwards image, PNG mask, and options to Modal /inpaint', async () => {
-    const mockPatch = {
-      x: 120,
-      y: 80,
-      width: 240,
-      height: 180,
-      imageWidth: 1024,
-      imageHeight: 683,
-      patchPngBase64: 'iVBORw0KGgo=',
-      inpaintMs: 210,
+  it('rejects non-image uploads with invalid magic bytes', async () => {
+    const service = new VisionService(makeConfig());
+    const badFile = {
+      buffer: Buffer.from('not-a-valid-image-file'),
+      mimetype: 'image/png',
+      originalname: 'fake.png',
+      size: 22,
     };
-    const fetchMock = jest.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve(mockPatch),
-    });
-    global.fetch = fetchMock;
+    const maskFile = {
+      buffer: VALID_PNG_BYTES,
+      mimetype: 'image/png',
+      originalname: 'mask.png',
+      size: VALID_PNG_BYTES.length,
+    };
+    await expect(
+      service.inpaintObject(badFile, maskFile, undefined, '127.0.0.1'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
 
+  it('rejects deprecated fast mode on inpaint', async () => {
     const service = new VisionService(makeConfig());
     const file = {
       buffer: VALID_PNG_BYTES,
@@ -188,25 +83,17 @@ describe('VisionService', () => {
       originalname: 'source.png',
       size: VALID_PNG_BYTES.length,
     };
-
-    const result = await service.inpaintObject(
-      file,
-      file,
-      JSON.stringify({ dilatePx: 6, featherPx: 8 }),
-      '10.0.0.6',
-    );
-
-    expect(result).toEqual(mockPatch);
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://test.modal.run/inpaint');
-    expect(init.method).toBe('POST');
-    expect((init.headers as Record<string, string>)['Authorization']).toBe(
-      'Bearer secret-123',
-    );
-    expect(init.body).toBeInstanceOf(FormData);
+    await expect(
+      service.inpaintObject(
+        file,
+        file,
+        JSON.stringify({ mode: 'fast' }),
+        '10.0.0.6',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('routes generative inpaint requests to MODAL_FLUX_FILL_BASE_URL without touching subject-mask endpoint', async () => {
+  it('routes inpaint requests to MODAL_FLUX_FILL_BASE_URL with bearer auth', async () => {
     const mockPatch = {
       x: 100,
       y: 60,
@@ -254,7 +141,7 @@ describe('VisionService', () => {
     expect(forwardedOpts).toEqual({ dilatePx: 10, featherPx: 8 });
   });
 
-  it('throws ServiceUnavailableException when generative mode is requested without MODAL_FLUX_FILL_BASE_URL', async () => {
+  it('throws ServiceUnavailableException when MODAL_FLUX_FILL_BASE_URL is not configured', async () => {
     const service = new VisionService(
       makeConfig({ 'vision.fluxFillBaseUrl': '' }),
     );
@@ -266,16 +153,11 @@ describe('VisionService', () => {
     };
 
     await expect(
-      service.inpaintObject(
-        file,
-        file,
-        JSON.stringify({ mode: 'generative' }),
-        '10.0.0.8',
-      ),
+      service.inpaintObject(file, file, undefined, '10.0.0.8'),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
-  it('warms up FLUX.1 Fill endpoint independently via warmupFluxFill', async () => {
+  it('warms up FLUX.1 Fill endpoint via warmupFluxFill', async () => {
     const fetchMock = jest.fn().mockResolvedValue({
       ok: true,
       json: () => Promise.resolve({ status: 'ok' }),
@@ -289,5 +171,26 @@ describe('VisionService', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://flux-test.modal.run/health');
     expect(init.method).toBe('GET');
+  });
+
+  it('enforces per-IP rate limiting on warmupFluxFill', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ status: 'ok' }),
+    });
+
+    const service = new VisionService(makeConfig());
+    for (let i = 0; i < 12; i++) {
+      await service.warmupFluxFill('192.168.1.99');
+    }
+    try {
+      await service.warmupFluxFill('192.168.1.99');
+      fail('Expected HttpException 429');
+    } catch (err) {
+      expect(err).toBeInstanceOf(HttpException);
+      expect((err as HttpException).getStatus()).toBe(
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
   });
 });
