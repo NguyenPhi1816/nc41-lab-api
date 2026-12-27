@@ -127,6 +127,9 @@ describe('PhotosService (Google Drive)', () => {
       thumbnailDriveFileId: '1OldThumbDriveFileId12345',
       thumbnailMimeType: 'image/jpeg',
       thumbnailSizeBytes: 50_000n,
+      retouchDriveFileId: null,
+      retouchMimeType: null,
+      retouchSizeBytes: 0n,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -152,6 +155,60 @@ describe('PhotosService (Google Drive)', () => {
     expect(updated.thumbnailDriveFileId).toBe('1NewThumbDriveFileId67890');
     expect(mediaService.deleteDriveFile).toHaveBeenCalledWith(
       '1OldThumbDriveFileId12345',
+      googleAccessToken,
+    );
+  });
+
+  it('replaces and deletes old Drive retouch layer PNG when updated', async () => {
+    const existing = {
+      id: photoId,
+      userId,
+      displayName: 'Street.RAF',
+      exifSummary: '35mm',
+      megapixelsText: '26 MP',
+      filmStock: FilmStockId.PROVIA,
+      params: { clarity: 1 },
+      activeRecipeId: null,
+      source: PhotoSource.IMPORTED,
+      originalDriveFileId: '1OriginalDriveFileId12345',
+      originalFileName: 'Street.RAF',
+      originalMimeType: 'image/x-fuji-raf',
+      originalSizeBytes: 500_000n,
+      thumbnailDriveFileId: null,
+      thumbnailMimeType: null,
+      thumbnailSizeBytes: 0n,
+      retouchDriveFileId: '1OldRetouchDriveFileId123',
+      retouchMimeType: 'image/png',
+      retouchSizeBytes: 120_000n,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    prisma.photoEdit.findFirst.mockResolvedValue(existing);
+    prisma.user.findUnique.mockResolvedValue({ storageUsedBytes: 620_000n });
+    prisma.$transaction.mockImplementation(
+      async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
+    );
+    prisma.photoEdit.update.mockResolvedValue({
+      ...existing,
+      retouchDriveFileId: '1NewRetouchDriveFileId456',
+      retouchSizeBytes: 140_000n,
+    });
+
+    const updated = await service.update(
+      userId,
+      photoId,
+      {
+        retouchDriveFileId: '1NewRetouchDriveFileId456',
+        retouchMimeType: 'image/png',
+        retouchSizeBytes: 140_000,
+      },
+      googleAccessToken,
+    );
+
+    expect(updated.retouchDriveFileId).toBe('1NewRetouchDriveFileId456');
+    expect(mediaService.deleteDriveFile).toHaveBeenCalledWith(
+      '1OldRetouchDriveFileId123',
       googleAccessToken,
     );
   });

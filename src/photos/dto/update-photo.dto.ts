@@ -80,4 +80,30 @@ export class UpdatePhotoDto {
   @IsOptional()
   @IsBoolean()
   confirmReplaceThumbnail?: boolean;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    example: '1RetouchDriveFileId1234567890',
+    description: 'Google Drive file ID of the Layer 2 retouch PNG overlay',
+  })
+  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsString()
+  @MinLength(10)
+  @MaxLength(128)
+  retouchDriveFileId?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, example: 'image/png' })
+  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  retouchMimeType?: string | null;
+
+  @ApiPropertyOptional({ example: 245000, minimum: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  retouchSizeBytes?: number;
 }

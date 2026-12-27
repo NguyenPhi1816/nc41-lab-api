@@ -236,6 +236,9 @@ model PhotoEdit {
   thumbnailDriveFileId String?
   thumbnailMimeType    String?
   thumbnailSizeBytes   BigInt      @default(0)
+  retouchDriveFileId   String?
+  retouchMimeType      String?
+  retouchSizeBytes     BigInt      @default(0)
   createdAt            DateTime    @default(now())
   updatedAt            DateTime    @updatedAt
 

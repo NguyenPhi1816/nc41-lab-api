@@ -76,6 +76,9 @@ export class PhotosService {
     if (dto.thumbnailDriveFileId) {
       assertValidDriveFileId(dto.thumbnailDriveFileId, 'thumbnailDriveFileId');
     }
+    if (dto.retouchDriveFileId) {
+      assertValidDriveFileId(dto.retouchDriveFileId, 'retouchDriveFileId');
+    }
 
     if (googleAccessToken) {
       await this.mediaService.verifyOwnedDriveFile(
@@ -90,6 +93,13 @@ export class PhotosService {
           googleAccessToken,
         );
       }
+      if (dto.retouchDriveFileId) {
+        await this.mediaService.verifyOwnedDriveFile(
+          dto.retouchDriveFileId,
+          userId,
+          googleAccessToken,
+        );
+      }
     }
 
     if (dto.activeRecipeId) {
@@ -100,7 +110,10 @@ export class PhotosService {
     const thumbnailSize = BigInt(
       dto.thumbnailDriveFileId ? (dto.thumbnailSizeBytes ?? 0) : 0,
     );
-    const addedBytes = originalSize + thumbnailSize;
+    const retouchSize = BigInt(
+      dto.retouchDriveFileId ? (dto.retouchSizeBytes ?? 0) : 0,
+    );
+    const addedBytes = originalSize + thumbnailSize + retouchSize;
 
     const created = await this.prisma.$transaction(async (tx) => {
       const photo = await tx.photoEdit.create({
@@ -122,6 +135,11 @@ export class PhotosService {
             ? (dto.thumbnailMimeType ?? 'image/jpeg')
             : null,
           thumbnailSizeBytes: thumbnailSize,
+          retouchDriveFileId: dto.retouchDriveFileId ?? null,
+          retouchMimeType: dto.retouchDriveFileId
+            ? (dto.retouchMimeType ?? 'image/png')
+            : null,
+          retouchSizeBytes: retouchSize,
         },
       });
 
@@ -195,13 +213,54 @@ export class PhotosService {
         ? existing.thumbnailDriveFileId
         : null;
 
-    if (oldThumbnailToDelete && !googleAccessToken) {
+    const retouchTouched = dto.retouchDriveFileId !== undefined;
+    let nextRetouchDriveFileId = existing.retouchDriveFileId;
+    let nextRetouchMimeType = existing.retouchMimeType;
+    let nextRetouchSize = existing.retouchSizeBytes;
+
+    if (dto.retouchDriveFileId !== undefined) {
+      if (dto.retouchDriveFileId === null) {
+        nextRetouchDriveFileId = null;
+        nextRetouchMimeType = null;
+        nextRetouchSize = 0n;
+      } else {
+        const nextRetouchId = dto.retouchDriveFileId;
+        assertValidDriveFileId(nextRetouchId, 'retouchDriveFileId');
+        if (googleAccessToken) {
+          await this.mediaService.verifyOwnedDriveFile(
+            nextRetouchId,
+            userId,
+            googleAccessToken,
+          );
+        }
+        nextRetouchDriveFileId = nextRetouchId;
+        nextRetouchMimeType =
+          dto.retouchMimeType ?? existing.retouchMimeType ?? 'image/png';
+        nextRetouchSize =
+          dto.retouchSizeBytes !== undefined
+            ? BigInt(dto.retouchSizeBytes)
+            : existing.retouchSizeBytes;
+      }
+    } else if (dto.retouchSizeBytes !== undefined) {
+      nextRetouchSize = BigInt(dto.retouchSizeBytes);
+    }
+
+    const oldRetouchToDelete =
+      existing.retouchDriveFileId &&
+      existing.retouchDriveFileId !== nextRetouchDriveFileId
+        ? existing.retouchDriveFileId
+        : null;
+
+    if ((oldThumbnailToDelete || oldRetouchToDelete) && !googleAccessToken) {
       throw new UnauthorizedException(
-        'X-Google-Access-Token header is required to delete the replaced thumbnail from Google Drive',
+        'X-Google-Access-Token header is required to delete replaced files from Google Drive',
       );
     }
 
-    const sizeDelta = nextThumbnailSize - existing.thumbnailSizeBytes;
+    const sizeDelta =
+      nextThumbnailSize -
+      existing.thumbnailSizeBytes +
+      (nextRetouchSize - existing.retouchSizeBytes);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (sizeDelta !== 0n) {
@@ -234,6 +293,11 @@ export class PhotosService {
         updateData.thumbnailMimeType = nextThumbnailMimeType;
         updateData.thumbnailSizeBytes = nextThumbnailSize;
       }
+      if (retouchTouched || dto.retouchSizeBytes !== undefined) {
+        updateData.retouchDriveFileId = nextRetouchDriveFileId;
+        updateData.retouchMimeType = nextRetouchMimeType;
+        updateData.retouchSizeBytes = nextRetouchSize;
+      }
 
       return tx.photoEdit.update({
         where: { id: existing.id },
@@ -244,6 +308,12 @@ export class PhotosService {
     if (oldThumbnailToDelete && googleAccessToken) {
       await this.mediaService.deleteDriveFile(
         oldThumbnailToDelete,
+        googleAccessToken,
+      );
+    }
+    if (oldRetouchToDelete && googleAccessToken) {
+      await this.mediaService.deleteDriveFile(
+        oldRetouchToDelete,
         googleAccessToken,
       );
     }
@@ -282,7 +352,9 @@ export class PhotosService {
 
       if (user) {
         const freedBytes =
-          existing.originalSizeBytes + existing.thumbnailSizeBytes;
+          existing.originalSizeBytes +
+          existing.thumbnailSizeBytes +
+          existing.retouchSizeBytes;
         const remaining = user.storageUsedBytes - freedBytes;
         await tx.user.update({
           where: { id: userId },
@@ -298,6 +370,9 @@ export class PhotosService {
     const filesToDelete = [deletedPhoto.originalDriveFileId];
     if (deletedPhoto.thumbnailDriveFileId) {
       filesToDelete.push(deletedPhoto.thumbnailDriveFileId);
+    }
+    if (deletedPhoto.retouchDriveFileId) {
+      filesToDelete.push(deletedPhoto.retouchDriveFileId);
     }
 
     await this.mediaService.deleteDriveFiles(filesToDelete, googleAccessToken);
@@ -321,6 +396,7 @@ export class PhotosService {
         select: {
           originalDriveFileId: true,
           thumbnailDriveFileId: true,
+          retouchDriveFileId: true,
         },
       });
 
@@ -343,6 +419,9 @@ export class PhotosService {
       filesToDelete.push(photo.originalDriveFileId);
       if (photo.thumbnailDriveFileId) {
         filesToDelete.push(photo.thumbnailDriveFileId);
+      }
+      if (photo.retouchDriveFileId) {
+        filesToDelete.push(photo.retouchDriveFileId);
       }
     }
 

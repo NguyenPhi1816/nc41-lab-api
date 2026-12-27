@@ -64,6 +64,21 @@ export class PhotoEditResponseDto {
   })
   thumbnailContentPath!: string | null;
 
+  @ApiPropertyOptional({ nullable: true })
+  retouchDriveFileId!: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  retouchMimeType!: string | null;
+
+  @ApiProperty()
+  retouchSizeBytes!: number;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    example: '/api/v1/media/drive/files/1Retouch...',
+  })
+  retouchContentPath!: string | null;
+
   @ApiProperty()
   createdAt!: Date;
 
@@ -91,6 +106,12 @@ export class PhotoEditResponseDto {
     dto.thumbnailSizeBytes = Number(entity.thumbnailSizeBytes);
     dto.thumbnailContentPath = entity.thumbnailDriveFileId
       ? `/api/v1/media/drive/files/${entity.thumbnailDriveFileId}`
+      : null;
+    dto.retouchDriveFileId = entity.retouchDriveFileId;
+    dto.retouchMimeType = entity.retouchMimeType;
+    dto.retouchSizeBytes = Number(entity.retouchSizeBytes);
+    dto.retouchContentPath = entity.retouchDriveFileId
+      ? `/api/v1/media/drive/files/${entity.retouchDriveFileId}`
       : null;
     dto.createdAt = entity.createdAt;
     dto.updatedAt = entity.updatedAt;

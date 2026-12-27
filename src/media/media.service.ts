@@ -406,13 +406,20 @@ export class MediaService {
     const photo = await this.prisma.photoEdit.findFirst({
       where: {
         userId,
-        OR: [{ originalDriveFileId: fileId }, { thumbnailDriveFileId: fileId }],
+        OR: [
+          { originalDriveFileId: fileId },
+          { thumbnailDriveFileId: fileId },
+          { retouchDriveFileId: fileId },
+        ],
       },
       select: {
         originalDriveFileId: true,
         originalFileName: true,
         originalMimeType: true,
+        thumbnailDriveFileId: true,
         thumbnailMimeType: true,
+        retouchDriveFileId: true,
+        retouchMimeType: true,
       },
     });
 
@@ -420,13 +427,16 @@ export class MediaService {
     let resolvedFileName: string | undefined;
 
     if (photo) {
-      const isOriginal = photo.originalDriveFileId === fileId;
-      resolvedMimeType =
-        (isOriginal ? photo.originalMimeType : photo.thumbnailMimeType) ??
-        undefined;
-      resolvedFileName = isOriginal
-        ? photo.originalFileName
-        : `thumb_${photo.originalFileName}`;
+      if (photo.originalDriveFileId === fileId) {
+        resolvedMimeType = photo.originalMimeType ?? undefined;
+        resolvedFileName = photo.originalFileName;
+      } else if (photo.retouchDriveFileId === fileId) {
+        resolvedMimeType = photo.retouchMimeType ?? 'image/png';
+        resolvedFileName = `retouch_${photo.originalFileName}.png`;
+      } else {
+        resolvedMimeType = photo.thumbnailMimeType ?? undefined;
+        resolvedFileName = `thumb_${photo.originalFileName}`;
+      }
     } else {
       // Allow streaming freshly uploaded or Drive-imported files that belong to
       // this user's NC41 Lab folders before POST /photos persists the record.
