@@ -9,7 +9,12 @@ import {
   MinLength,
 } from 'class-validator';
 
-export const MEDIA_PURPOSES = ['original', 'thumbnail', 'retouch'] as const;
+export const MEDIA_PURPOSES = [
+  'original',
+  'thumbnail',
+  'retouch',
+  'subject_mask',
+] as const;
 export type MediaPurpose = (typeof MEDIA_PURPOSES)[number];
 
 export class UploadSessionDto {

@@ -130,6 +130,10 @@ describe('PhotosService (Google Drive)', () => {
       retouchDriveFileId: null,
       retouchMimeType: null,
       retouchSizeBytes: 0n,
+      subjectMaskDriveFileId: null,
+      subjectMaskMimeType: null,
+      subjectMaskSizeBytes: 0n,
+      editHistory: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -180,6 +184,10 @@ describe('PhotosService (Google Drive)', () => {
       retouchDriveFileId: '1OldRetouchDriveFileId123',
       retouchMimeType: 'image/png',
       retouchSizeBytes: 120_000n,
+      subjectMaskDriveFileId: null,
+      subjectMaskMimeType: null,
+      subjectMaskSizeBytes: 0n,
+      editHistory: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -209,6 +217,79 @@ describe('PhotosService (Google Drive)', () => {
     expect(updated.retouchDriveFileId).toBe('1NewRetouchDriveFileId456');
     expect(mediaService.deleteDriveFile).toHaveBeenCalledWith(
       '1OldRetouchDriveFileId123',
+      googleAccessToken,
+    );
+  });
+
+  it('replaces old Drive subject mask PNG and saves editHistory', async () => {
+    const existing = {
+      id: photoId,
+      userId,
+      displayName: 'Street.RAF',
+      exifSummary: '35mm',
+      megapixelsText: '26 MP',
+      filmStock: FilmStockId.PROVIA,
+      params: { clarity: 1 },
+      activeRecipeId: null,
+      source: PhotoSource.IMPORTED,
+      originalDriveFileId: '1OriginalDriveFileId12345',
+      originalFileName: 'Street.RAF',
+      originalMimeType: 'image/x-fuji-raf',
+      originalSizeBytes: 500_000n,
+      thumbnailDriveFileId: null,
+      thumbnailMimeType: null,
+      thumbnailSizeBytes: 0n,
+      retouchDriveFileId: null,
+      retouchMimeType: null,
+      retouchSizeBytes: 0n,
+      subjectMaskDriveFileId: '1OldMaskDriveFileId12345',
+      subjectMaskMimeType: 'image/png',
+      subjectMaskSizeBytes: 30_000n,
+      editHistory: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    const nextHistory = {
+      past: [
+        {
+          filmStock: FilmStockId.PROVIA,
+          params: { clarity: 0 },
+          activeRecipeId: null,
+          activeCommunityRecipe: null,
+        },
+      ],
+      future: [],
+    };
+
+    prisma.photoEdit.findFirst.mockResolvedValue(existing);
+    prisma.user.findUnique.mockResolvedValue({ storageUsedBytes: 530_000n });
+    prisma.$transaction.mockImplementation(
+      async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
+    );
+    prisma.photoEdit.update.mockResolvedValue({
+      ...existing,
+      subjectMaskDriveFileId: '1NewMaskDriveFileId67890',
+      subjectMaskSizeBytes: 35_000n,
+      editHistory: nextHistory,
+    });
+
+    const updated = await service.update(
+      userId,
+      photoId,
+      {
+        subjectMaskDriveFileId: '1NewMaskDriveFileId67890',
+        subjectMaskMimeType: 'image/png',
+        subjectMaskSizeBytes: 35_000,
+        editHistory: nextHistory,
+      },
+      googleAccessToken,
+    );
+
+    expect(updated.subjectMaskDriveFileId).toBe('1NewMaskDriveFileId67890');
+    expect(updated.editHistory).toEqual(nextHistory);
+    expect(mediaService.deleteDriveFile).toHaveBeenCalledWith(
+      '1OldMaskDriveFileId12345',
       googleAccessToken,
     );
   });

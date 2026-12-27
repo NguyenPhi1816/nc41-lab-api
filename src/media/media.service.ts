@@ -410,6 +410,7 @@ export class MediaService {
           { originalDriveFileId: fileId },
           { thumbnailDriveFileId: fileId },
           { retouchDriveFileId: fileId },
+          { subjectMaskDriveFileId: fileId },
         ],
       },
       select: {
@@ -420,6 +421,8 @@ export class MediaService {
         thumbnailMimeType: true,
         retouchDriveFileId: true,
         retouchMimeType: true,
+        subjectMaskDriveFileId: true,
+        subjectMaskMimeType: true,
       },
     });
 
@@ -433,6 +436,9 @@ export class MediaService {
       } else if (photo.retouchDriveFileId === fileId) {
         resolvedMimeType = photo.retouchMimeType ?? 'image/png';
         resolvedFileName = `retouch_${photo.originalFileName}.png`;
+      } else if (photo.subjectMaskDriveFileId === fileId) {
+        resolvedMimeType = photo.subjectMaskMimeType ?? 'image/png';
+        resolvedFileName = `subject_mask_${photo.originalFileName}.png`;
       } else {
         resolvedMimeType = photo.thumbnailMimeType ?? undefined;
         resolvedFileName = `thumb_${photo.originalFileName}`;

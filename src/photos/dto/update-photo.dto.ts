@@ -2,6 +2,8 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { FilmStockId } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsEnum,
   IsInt,
@@ -15,6 +17,60 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { FilmParamsDto } from './film-params.dto';
+
+export class CommunityRecipeRefDto {
+  @ApiPropertyOptional({ example: 'uuid' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  id!: string;
+
+  @ApiPropertyOptional({ example: 'Kodachrome 64' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(255)
+  name!: string;
+}
+
+export class EditHistorySnapshotDto {
+  @ApiPropertyOptional({ enum: FilmStockId })
+  @IsEnum(FilmStockId)
+  filmStock!: FilmStockId;
+
+  @ApiPropertyOptional({ type: FilmParamsDto })
+  @ValidateNested()
+  @Type(() => FilmParamsDto)
+  params!: FilmParamsDto;
+
+  @ApiPropertyOptional({ format: 'uuid', nullable: true })
+  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsUUID()
+  activeRecipeId?: string | null;
+
+  @ApiPropertyOptional({ type: CommunityRecipeRefDto, nullable: true })
+  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null)
+  @ValidateNested()
+  @Type(() => CommunityRecipeRefDto)
+  activeCommunityRecipe?: CommunityRecipeRefDto | null;
+}
+
+export class EditHistoryPayloadDto {
+  @ApiPropertyOptional({ type: [EditHistorySnapshotDto] })
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => EditHistorySnapshotDto)
+  past!: EditHistorySnapshotDto[];
+
+  @ApiPropertyOptional({ type: [EditHistorySnapshotDto] })
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => EditHistorySnapshotDto)
+  future!: EditHistorySnapshotDto[];
+}
 
 export class UpdatePhotoDto {
   @ApiPropertyOptional({
@@ -106,4 +162,37 @@ export class UpdatePhotoDto {
   @IsInt()
   @Min(0)
   retouchSizeBytes?: number;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    example: '1SubjectMaskDriveFileId123456',
+    description: 'Google Drive file ID of the cached AI subject mask PNG',
+  })
+  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsString()
+  @MinLength(10)
+  @MaxLength(128)
+  subjectMaskDriveFileId?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, example: 'image/png' })
+  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  subjectMaskMimeType?: string | null;
+
+  @ApiPropertyOptional({ example: 42000, minimum: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  subjectMaskSizeBytes?: number;
+
+  @ApiPropertyOptional({ type: EditHistoryPayloadDto, nullable: true })
+  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null)
+  @ValidateNested()
+  @Type(() => EditHistoryPayloadDto)
+  editHistory?: EditHistoryPayloadDto | null;
 }

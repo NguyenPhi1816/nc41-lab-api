@@ -4,7 +4,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { PhotoSource, type Prisma } from '@prisma/client';
+import { PhotoSource, Prisma } from '@prisma/client';
 import type { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { assertSupportedRawFile } from '../common/utils/raw-file.util';
 import { assertValidDriveFileId } from '../common/utils/url-validation.util';
@@ -79,6 +79,12 @@ export class PhotosService {
     if (dto.retouchDriveFileId) {
       assertValidDriveFileId(dto.retouchDriveFileId, 'retouchDriveFileId');
     }
+    if (dto.subjectMaskDriveFileId) {
+      assertValidDriveFileId(
+        dto.subjectMaskDriveFileId,
+        'subjectMaskDriveFileId',
+      );
+    }
 
     if (googleAccessToken) {
       await this.mediaService.verifyOwnedDriveFile(
@@ -100,6 +106,13 @@ export class PhotosService {
           googleAccessToken,
         );
       }
+      if (dto.subjectMaskDriveFileId) {
+        await this.mediaService.verifyOwnedDriveFile(
+          dto.subjectMaskDriveFileId,
+          userId,
+          googleAccessToken,
+        );
+      }
     }
 
     if (dto.activeRecipeId) {
@@ -113,7 +126,11 @@ export class PhotosService {
     const retouchSize = BigInt(
       dto.retouchDriveFileId ? (dto.retouchSizeBytes ?? 0) : 0,
     );
-    const addedBytes = originalSize + thumbnailSize + retouchSize;
+    const subjectMaskSize = BigInt(
+      dto.subjectMaskDriveFileId ? (dto.subjectMaskSizeBytes ?? 0) : 0,
+    );
+    const addedBytes =
+      originalSize + thumbnailSize + retouchSize + subjectMaskSize;
 
     const created = await this.prisma.$transaction(async (tx) => {
       const photo = await tx.photoEdit.create({
@@ -140,6 +157,11 @@ export class PhotosService {
             ? (dto.retouchMimeType ?? 'image/png')
             : null,
           retouchSizeBytes: retouchSize,
+          subjectMaskDriveFileId: dto.subjectMaskDriveFileId ?? null,
+          subjectMaskMimeType: dto.subjectMaskDriveFileId
+            ? (dto.subjectMaskMimeType ?? 'image/png')
+            : null,
+          subjectMaskSizeBytes: subjectMaskSize,
         },
       });
 
@@ -251,7 +273,50 @@ export class PhotosService {
         ? existing.retouchDriveFileId
         : null;
 
-    if ((oldThumbnailToDelete || oldRetouchToDelete) && !googleAccessToken) {
+    const subjectMaskTouched = dto.subjectMaskDriveFileId !== undefined;
+    let nextSubjectMaskDriveFileId = existing.subjectMaskDriveFileId;
+    let nextSubjectMaskMimeType = existing.subjectMaskMimeType;
+    let nextSubjectMaskSize = existing.subjectMaskSizeBytes;
+
+    if (dto.subjectMaskDriveFileId !== undefined) {
+      if (dto.subjectMaskDriveFileId === null) {
+        nextSubjectMaskDriveFileId = null;
+        nextSubjectMaskMimeType = null;
+        nextSubjectMaskSize = 0n;
+      } else {
+        const nextMaskId = dto.subjectMaskDriveFileId;
+        assertValidDriveFileId(nextMaskId, 'subjectMaskDriveFileId');
+        if (googleAccessToken) {
+          await this.mediaService.verifyOwnedDriveFile(
+            nextMaskId,
+            userId,
+            googleAccessToken,
+          );
+        }
+        nextSubjectMaskDriveFileId = nextMaskId;
+        nextSubjectMaskMimeType =
+          dto.subjectMaskMimeType ??
+          existing.subjectMaskMimeType ??
+          'image/png';
+        nextSubjectMaskSize =
+          dto.subjectMaskSizeBytes !== undefined
+            ? BigInt(dto.subjectMaskSizeBytes)
+            : existing.subjectMaskSizeBytes;
+      }
+    } else if (dto.subjectMaskSizeBytes !== undefined) {
+      nextSubjectMaskSize = BigInt(dto.subjectMaskSizeBytes);
+    }
+
+    const oldSubjectMaskToDelete =
+      existing.subjectMaskDriveFileId &&
+      existing.subjectMaskDriveFileId !== nextSubjectMaskDriveFileId
+        ? existing.subjectMaskDriveFileId
+        : null;
+
+    if (
+      (oldThumbnailToDelete || oldRetouchToDelete || oldSubjectMaskToDelete) &&
+      !googleAccessToken
+    ) {
       throw new UnauthorizedException(
         'X-Google-Access-Token header is required to delete replaced files from Google Drive',
       );
@@ -260,7 +325,8 @@ export class PhotosService {
     const sizeDelta =
       nextThumbnailSize -
       existing.thumbnailSizeBytes +
-      (nextRetouchSize - existing.retouchSizeBytes);
+      (nextRetouchSize - existing.retouchSizeBytes) +
+      (nextSubjectMaskSize - existing.subjectMaskSizeBytes);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (sizeDelta !== 0n) {
@@ -288,6 +354,12 @@ export class PhotosService {
         updateData.params = dto.params as Prisma.InputJsonValue;
       if (dto.activeRecipeId !== undefined)
         updateData.activeRecipeId = dto.activeRecipeId;
+      if (dto.editHistory !== undefined) {
+        updateData.editHistory =
+          dto.editHistory === null
+            ? Prisma.JsonNull
+            : (dto.editHistory as unknown as Prisma.InputJsonValue);
+      }
       if (thumbnailTouched || dto.thumbnailSizeBytes !== undefined) {
         updateData.thumbnailDriveFileId = nextThumbnailDriveFileId;
         updateData.thumbnailMimeType = nextThumbnailMimeType;
@@ -297,6 +369,11 @@ export class PhotosService {
         updateData.retouchDriveFileId = nextRetouchDriveFileId;
         updateData.retouchMimeType = nextRetouchMimeType;
         updateData.retouchSizeBytes = nextRetouchSize;
+      }
+      if (subjectMaskTouched || dto.subjectMaskSizeBytes !== undefined) {
+        updateData.subjectMaskDriveFileId = nextSubjectMaskDriveFileId;
+        updateData.subjectMaskMimeType = nextSubjectMaskMimeType;
+        updateData.subjectMaskSizeBytes = nextSubjectMaskSize;
       }
 
       return tx.photoEdit.update({
@@ -314,6 +391,12 @@ export class PhotosService {
     if (oldRetouchToDelete && googleAccessToken) {
       await this.mediaService.deleteDriveFile(
         oldRetouchToDelete,
+        googleAccessToken,
+      );
+    }
+    if (oldSubjectMaskToDelete && googleAccessToken) {
+      await this.mediaService.deleteDriveFile(
+        oldSubjectMaskToDelete,
         googleAccessToken,
       );
     }
@@ -354,7 +437,8 @@ export class PhotosService {
         const freedBytes =
           existing.originalSizeBytes +
           existing.thumbnailSizeBytes +
-          existing.retouchSizeBytes;
+          existing.retouchSizeBytes +
+          existing.subjectMaskSizeBytes;
         const remaining = user.storageUsedBytes - freedBytes;
         await tx.user.update({
           where: { id: userId },
@@ -373,6 +457,9 @@ export class PhotosService {
     }
     if (deletedPhoto.retouchDriveFileId) {
       filesToDelete.push(deletedPhoto.retouchDriveFileId);
+    }
+    if (deletedPhoto.subjectMaskDriveFileId) {
+      filesToDelete.push(deletedPhoto.subjectMaskDriveFileId);
     }
 
     await this.mediaService.deleteDriveFiles(filesToDelete, googleAccessToken);
@@ -397,6 +484,7 @@ export class PhotosService {
           originalDriveFileId: true,
           thumbnailDriveFileId: true,
           retouchDriveFileId: true,
+          subjectMaskDriveFileId: true,
         },
       });
 
@@ -422,6 +510,9 @@ export class PhotosService {
       }
       if (photo.retouchDriveFileId) {
         filesToDelete.push(photo.retouchDriveFileId);
+      }
+      if (photo.subjectMaskDriveFileId) {
+        filesToDelete.push(photo.subjectMaskDriveFileId);
       }
     }
 

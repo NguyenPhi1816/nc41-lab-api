@@ -79,6 +79,24 @@ export class PhotoEditResponseDto {
   })
   retouchContentPath!: string | null;
 
+  @ApiPropertyOptional({ nullable: true })
+  subjectMaskDriveFileId!: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  subjectMaskMimeType!: string | null;
+
+  @ApiProperty()
+  subjectMaskSizeBytes!: number;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    example: '/api/v1/media/drive/files/1SubjectMask...',
+  })
+  subjectMaskContentPath!: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  editHistory!: Prisma.JsonValue | null;
+
   @ApiProperty()
   createdAt!: Date;
 
@@ -113,6 +131,13 @@ export class PhotoEditResponseDto {
     dto.retouchContentPath = entity.retouchDriveFileId
       ? `/api/v1/media/drive/files/${entity.retouchDriveFileId}`
       : null;
+    dto.subjectMaskDriveFileId = entity.subjectMaskDriveFileId;
+    dto.subjectMaskMimeType = entity.subjectMaskMimeType;
+    dto.subjectMaskSizeBytes = Number(entity.subjectMaskSizeBytes);
+    dto.subjectMaskContentPath = entity.subjectMaskDriveFileId
+      ? `/api/v1/media/drive/files/${entity.subjectMaskDriveFileId}`
+      : null;
+    dto.editHistory = entity.editHistory ?? null;
     dto.createdAt = entity.createdAt;
     dto.updatedAt = entity.updatedAt;
     return dto;

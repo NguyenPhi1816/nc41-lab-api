@@ -139,4 +139,30 @@ export class CreatePhotoDto {
   @IsInt()
   @Min(0)
   retouchSizeBytes?: number;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    example: '1SubjectMaskDriveFileId123456',
+    description: 'Google Drive file ID of the cached AI subject mask PNG',
+  })
+  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsString()
+  @MinLength(10)
+  @MaxLength(128)
+  subjectMaskDriveFileId?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, example: 'image/png' })
+  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  subjectMaskMimeType?: string | null;
+
+  @ApiPropertyOptional({ example: 42000, minimum: 0, default: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  subjectMaskSizeBytes?: number;
 }
