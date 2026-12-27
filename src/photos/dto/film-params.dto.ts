@@ -252,4 +252,13 @@ export class FilmParamsDto {
   @IsOptional()
   @IsBoolean()
   subjectAutoMask?: boolean;
+
+  @ApiPropertyOptional({
+    type: [Object],
+    description: 'Lightroom-style local mask layers (up to 8)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  masks?: Record<string, unknown>[];
 }
