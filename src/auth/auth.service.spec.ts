@@ -18,6 +18,7 @@ describe('AuthService (Google Sign-In)', () => {
     driveRootFolderId: 'drive-root-folder-123',
     driveOriginalsFolderId: 'drive-originals-123',
     driveThumbnailsFolderId: 'drive-thumbs-123',
+    driveRetouchFolderId: 'drive-retouch-123',
     googleRefreshTokenEncrypted: 'v1:iv:tag:cipher',
     googleRefreshTokenUpdatedAt: new Date(),
     storageUsedBytes: 0n,
@@ -82,6 +83,7 @@ describe('AuthService (Google Sign-In)', () => {
         driveRootFolderId: u.driveRootFolderId,
         driveOriginalsFolderId: u.driveOriginalsFolderId,
         driveThumbnailsFolderId: u.driveThumbnailsFolderId,
+        driveRetouchFolderId: u.driveRetouchFolderId,
         driveConnected: Boolean(u.googleRefreshTokenEncrypted),
         storageUsedBytes: Number(u.storageUsedBytes),
         createdAt: u.createdAt,
@@ -94,6 +96,7 @@ describe('AuthService (Google Sign-In)', () => {
         rootFolderId: baseUser.driveRootFolderId,
         originalsFolderId: baseUser.driveOriginalsFolderId,
         thumbnailsFolderId: baseUser.driveThumbnailsFolderId,
+        retouchFolderId: baseUser.driveRetouchFolderId,
       }),
     };
 

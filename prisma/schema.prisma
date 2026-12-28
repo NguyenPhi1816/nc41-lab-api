@@ -78,6 +78,7 @@ model User {
   driveRootFolderId           String?
   driveOriginalsFolderId      String?
   driveThumbnailsFolderId     String?
+  driveRetouchFolderId        String?
   googleRefreshTokenEncrypted String?
   googleRefreshTokenUpdatedAt DateTime?
   storageUsedBytes            BigInt    @default(0)

@@ -17,6 +17,7 @@ describe('MediaService (Google Drive Picker Import)', () => {
     driveRootFolderId: '1RootFolderId123456',
     driveOriginalsFolderId: '1OriginalsFolder123',
     driveThumbnailsFolderId: '1ThumbsFolder123456',
+    driveRetouchFolderId: '1RetouchFolder12345',
     storageUsedBytes: 1_000_000n,
   };
 
@@ -72,13 +73,16 @@ describe('MediaService (Google Drive Picker Import)', () => {
       if (
         url.includes(`/files/${baseUser.driveRootFolderId}?`) ||
         url.includes(`/files/${baseUser.driveOriginalsFolderId}?`) ||
-        url.includes(`/files/${baseUser.driveThumbnailsFolderId}?`)
+        url.includes(`/files/${baseUser.driveThumbnailsFolderId}?`) ||
+        url.includes(`/files/${baseUser.driveRetouchFolderId}?`)
       ) {
         const folderId = url.includes(baseUser.driveRootFolderId)
           ? baseUser.driveRootFolderId
           : url.includes(baseUser.driveOriginalsFolderId)
             ? baseUser.driveOriginalsFolderId
-            : baseUser.driveThumbnailsFolderId;
+            : url.includes(baseUser.driveThumbnailsFolderId)
+              ? baseUser.driveThumbnailsFolderId
+              : baseUser.driveRetouchFolderId;
         return mockJsonResponse({
           id: folderId,
           mimeType: 'application/vnd.google-apps.folder',
@@ -427,5 +431,163 @@ describe('MediaService (Google Drive Picker Import)', () => {
         googleAccessToken,
       ),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  it('creates and persists NC41 Lab/retouch folder for existing users missing driveRetouchFolderId', async () => {
+    const newRetouchFolderId = '1CreatedRetouchFolder99';
+    usersService.findByIdOrThrow.mockResolvedValueOnce({
+      ...baseUser,
+      driveRetouchFolderId: null,
+    });
+    const commonHandler = createFolderAndQuotaMock();
+    let capturedCreateBody: {
+      name: string;
+      parents: string[];
+      appProperties: Record<string, string>;
+    } | null = null;
+
+    fetchSpy.mockImplementation((input, init) => {
+      const url = resolveFetchUrl(input);
+      const common = commonHandler(url);
+      if (common) {
+        return Promise.resolve(common);
+      }
+      if (url.includes('/files?q=')) {
+        return Promise.resolve(mockJsonResponse({ files: [] }));
+      }
+      if (url.includes('/files?fields=id') && init?.method === 'POST') {
+        const rawBody = typeof init.body === 'string' ? init.body : '{}';
+        capturedCreateBody = JSON.parse(rawBody) as {
+          name: string;
+          parents: string[];
+          appProperties: Record<string, string>;
+        };
+        return Promise.resolve(mockJsonResponse({ id: newRetouchFolderId }));
+      }
+      return Promise.reject(new Error(`Unexpected fetch URL: ${url}`));
+    });
+
+    const folders = await service.ensureUserFolders(userId, googleAccessToken);
+
+    expect(folders).toEqual({
+      rootFolderId: baseUser.driveRootFolderId,
+      originalsFolderId: baseUser.driveOriginalsFolderId,
+      thumbnailsFolderId: baseUser.driveThumbnailsFolderId,
+      retouchFolderId: newRetouchFolderId,
+    });
+    expect(capturedCreateBody).toEqual({
+      name: 'retouch',
+      mimeType: 'application/vnd.google-apps.folder',
+      parents: [baseUser.driveRootFolderId],
+      appProperties: {
+        app: 'nc41-lab',
+        role: 'retouch',
+      },
+    });
+    expect(usersService.update).toHaveBeenCalledWith(userId, {
+      driveRootFolderId: baseUser.driveRootFolderId,
+      driveOriginalsFolderId: baseUser.driveOriginalsFolderId,
+      driveThumbnailsFolderId: baseUser.driveThumbnailsFolderId,
+      driveRetouchFolderId: newRetouchFolderId,
+    });
+  });
+
+  it('routes retouch uploads to retouchFolderId and thumbnail uploads to thumbnailsFolderId', async () => {
+    const commonHandler = createFolderAndQuotaMock();
+    const capturedBodies: Array<{
+      parents: string[];
+      appProperties: Record<string, string>;
+    }> = [];
+
+    fetchSpy.mockImplementation((input, init) => {
+      const url = resolveFetchUrl(input);
+      const common = commonHandler(url);
+      if (common) {
+        return Promise.resolve(common);
+      }
+      if (url.includes('/files?uploadType=resumable')) {
+        const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+        capturedBodies.push(
+          JSON.parse(rawBody) as {
+            parents: string[];
+            appProperties: Record<string, string>;
+          },
+        );
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({}),
+          text: () => Promise.resolve(''),
+          headers: new Headers({
+            location: 'https://www.googleapis.com/upload/drive/v3/session',
+          }),
+        } as Response);
+      }
+      return Promise.reject(new Error(`Unexpected fetch URL: ${url}`));
+    });
+
+    const retouchSession = await service.createUploadSession(
+      userId,
+      googleAccessToken,
+      {
+        purpose: 'retouch',
+        fileName: 'retouch_layer.png',
+        mimeType: 'image/png',
+        fileSizeBytes: 500_000,
+      },
+    );
+    const thumbSession = await service.createUploadSession(
+      userId,
+      googleAccessToken,
+      {
+        purpose: 'thumbnail',
+        fileName: 'thumb.jpg',
+        mimeType: 'image/jpeg',
+        fileSizeBytes: 50_000,
+      },
+    );
+
+    expect(retouchSession.folderId).toBe(baseUser.driveRetouchFolderId);
+    expect(thumbSession.folderId).toBe(baseUser.driveThumbnailsFolderId);
+    expect(capturedBodies[0]).toEqual(
+      expect.objectContaining({
+        parents: [baseUser.driveRetouchFolderId],
+        appProperties: {
+          app: 'nc41-lab',
+          purpose: 'retouch',
+          userId,
+        },
+      }),
+    );
+    expect(capturedBodies[1]).toEqual(
+      expect.objectContaining({
+        parents: [baseUser.driveThumbnailsFolderId],
+        appProperties: {
+          app: 'nc41-lab',
+          purpose: 'thumbnail',
+          userId,
+        },
+      }),
+    );
+  });
+
+  it('verifies ownership for a file located in driveRetouchFolderId', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      mockJsonResponse({
+        id: '1RetouchFileInFolder123',
+        name: 'retouch.png',
+        mimeType: 'image/png',
+        trashed: false,
+        parents: [baseUser.driveRetouchFolderId],
+      }),
+    );
+
+    const file = await service.verifyOwnedDriveFile(
+      '1RetouchFileInFolder123',
+      userId,
+      googleAccessToken,
+    );
+
+    expect(file.id).toBe('1RetouchFileInFolder123');
   });
 });

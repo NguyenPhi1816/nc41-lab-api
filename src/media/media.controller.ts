@@ -62,7 +62,7 @@ export class MediaController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      'Ensure NC41 Lab/originals and NC41 Lab/thumbnails folders exist in the user Google Drive',
+      'Ensure NC41 Lab/originals, NC41 Lab/thumbnails, and NC41 Lab/retouch folders exist in the user Google Drive',
   })
   @ApiOkResponse({ type: DriveFoldersResponseDto })
   async ensureFolders(

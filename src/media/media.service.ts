@@ -88,32 +88,42 @@ export class MediaService {
       'root',
     );
 
-    const [originalsFolderId, thumbnailsFolderId] = await Promise.all([
-      this.resolveOrCreateFolder(
-        googleAccessToken,
-        'originals',
-        rootFolderId,
-        user.driveOriginalsFolderId,
-        'originals',
-      ),
-      this.resolveOrCreateFolder(
-        googleAccessToken,
-        'thumbnails',
-        rootFolderId,
-        user.driveThumbnailsFolderId,
-        'thumbnails',
-      ),
-    ]);
+    const [originalsFolderId, thumbnailsFolderId, retouchFolderId] =
+      await Promise.all([
+        this.resolveOrCreateFolder(
+          googleAccessToken,
+          'originals',
+          rootFolderId,
+          user.driveOriginalsFolderId,
+          'originals',
+        ),
+        this.resolveOrCreateFolder(
+          googleAccessToken,
+          'thumbnails',
+          rootFolderId,
+          user.driveThumbnailsFolderId,
+          'thumbnails',
+        ),
+        this.resolveOrCreateFolder(
+          googleAccessToken,
+          'retouch',
+          rootFolderId,
+          user.driveRetouchFolderId,
+          'retouch',
+        ),
+      ]);
 
     if (
       user.driveRootFolderId !== rootFolderId ||
       user.driveOriginalsFolderId !== originalsFolderId ||
-      user.driveThumbnailsFolderId !== thumbnailsFolderId
+      user.driveThumbnailsFolderId !== thumbnailsFolderId ||
+      user.driveRetouchFolderId !== retouchFolderId
     ) {
       await this.usersService.update(userId, {
         driveRootFolderId: rootFolderId,
         driveOriginalsFolderId: originalsFolderId,
         driveThumbnailsFolderId: thumbnailsFolderId,
+        driveRetouchFolderId: retouchFolderId,
       });
     }
 
@@ -121,6 +131,7 @@ export class MediaService {
       rootFolderId,
       originalsFolderId,
       thumbnailsFolderId,
+      retouchFolderId,
     };
   }
 
@@ -189,7 +200,9 @@ export class MediaService {
     const folderId =
       dto.purpose === 'original'
         ? folders.originalsFolderId
-        : folders.thumbnailsFolderId;
+        : dto.purpose === 'retouch'
+          ? folders.retouchFolderId
+          : folders.thumbnailsFolderId;
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${googleAccessToken}`,
@@ -377,6 +390,7 @@ export class MediaService {
     const allowedParents = [
       user.driveOriginalsFolderId,
       user.driveThumbnailsFolderId,
+      user.driveRetouchFolderId,
     ].filter((id): id is string => Boolean(id));
     const inUserFolder = Boolean(
       file.parents?.some((parentId) => allowedParents.includes(parentId)),
@@ -566,7 +580,7 @@ export class MediaService {
     name: string,
     parentId: string | undefined,
     cachedFolderId: string | null | undefined,
-    role: 'root' | 'originals' | 'thumbnails',
+    role: 'root' | 'originals' | 'thumbnails' | 'retouch',
   ): Promise<string> {
     if (cachedFolderId) {
       const existing = await this.checkFolderExists(

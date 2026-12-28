@@ -29,6 +29,9 @@ export class UserResponseDto {
   @ApiPropertyOptional({ nullable: true })
   driveThumbnailsFolderId!: string | null;
 
+  @ApiPropertyOptional({ nullable: true })
+  driveRetouchFolderId!: string | null;
+
   @ApiProperty({
     example: true,
     description:
@@ -58,6 +61,7 @@ export class UserResponseDto {
     dto.driveRootFolderId = user.driveRootFolderId;
     dto.driveOriginalsFolderId = user.driveOriginalsFolderId;
     dto.driveThumbnailsFolderId = user.driveThumbnailsFolderId;
+    dto.driveRetouchFolderId = user.driveRetouchFolderId;
     dto.driveConnected = Boolean(user.googleRefreshTokenEncrypted);
     dto.storageUsedBytes = Number(user.storageUsedBytes);
     dto.createdAt = user.createdAt;

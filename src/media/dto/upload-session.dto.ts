@@ -75,6 +75,9 @@ export class DriveFoldersResponseDto {
 
   @ApiProperty()
   thumbnailsFolderId!: string;
+
+  @ApiProperty()
+  retouchFolderId!: string;
 }
 
 export class DriveQuotaResponseDto {
