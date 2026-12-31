@@ -309,13 +309,8 @@ describe('MediaService (Google Drive Picker Import)', () => {
     expect(result.driveFileId).toBe(copiedFileId);
   });
 
-  it('rejects non-RAW files including JPEG, PNG, PDFs and SVGs', async () => {
+  it('rejects unsupported non-RAW/non-JPEG files including PNG, PDFs and SVGs', async () => {
     for (const file of [
-      {
-        id: '1JpegFileId1234567890',
-        name: 'photo.jpg',
-        mimeType: 'image/jpeg',
-      },
       { id: '1PngFileId12345678901', name: 'photo.png', mimeType: 'image/png' },
       {
         id: '1PdfDocumentFileId12345',
@@ -347,15 +342,56 @@ describe('MediaService (Google Drive Picker Import)', () => {
     }
   });
 
-  it('rejects createUploadSession for non-RAW original files', async () => {
+  it('rejects createUploadSession for unsupported original file types', async () => {
     await expect(
       service.createUploadSession(userId, googleAccessToken, {
         purpose: 'original',
-        fileName: 'photo.jpg',
-        mimeType: 'image/jpeg',
+        fileName: 'photo.png',
+        mimeType: 'image/png',
         fileSizeBytes: 500_000,
       }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('allows createUploadSession for .JPG original files', async () => {
+    const commonHandler = createFolderAndQuotaMock();
+    fetchSpy.mockImplementation((input) => {
+      const url = resolveFetchUrl(input);
+      const common = commonHandler(url);
+      if (common) {
+        return Promise.resolve(common);
+      }
+      if (url.includes('/upload/drive/v3/files?uploadType=resumable')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({}),
+          text: () => Promise.resolve(''),
+          headers: new Headers({
+            location: 'https://www.googleapis.com/upload/drive/v3/jpg-session',
+          }),
+        } as Response);
+      }
+      return Promise.reject(new Error(`Unexpected fetch URL: ${url}`));
+    });
+
+    const session = await service.createUploadSession(
+      userId,
+      googleAccessToken,
+      {
+        purpose: 'original',
+        fileName: 'DSCF1024.JPG',
+        mimeType: 'image/jpeg',
+        fileSizeBytes: 4_500_000,
+      },
+    );
+
+    expect(session.uploadUrl).toBe(
+      'https://www.googleapis.com/upload/drive/v3/jpg-session',
+    );
+    expect(session.folderId).toBe(baseUser.driveOriginalsFolderId);
+    expect(session.fileName).toBe('DSCF1024.JPG');
+    expect(session.mimeType).toBe('image/jpeg');
   });
 
   it('rejects files whose owner disabled copying', async () => {

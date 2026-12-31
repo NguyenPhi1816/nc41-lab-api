@@ -29,6 +29,10 @@ export const ALLOWED_RAW_EXTENSIONS = new Set([
   'rwz',
 ]);
 
+export const ALLOWED_JPEG_EXTENSIONS = new Set(['jpg', 'jpeg']);
+
+const ALLOWED_JPEG_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/pjpeg']);
+
 const REJECTED_NON_RAW_IMAGE_MIMES = new Set([
   'image/jpeg',
   'image/jpg',
@@ -58,6 +62,17 @@ export function isSupportedRawFile(
 ): boolean {
   const normalizedMime = (mimeType ?? '').split(';')[0].trim().toLowerCase();
 
+  const hasJpegExtension = fileNames.some((name) =>
+    ALLOWED_JPEG_EXTENSIONS.has(extractFileExtension(name)),
+  );
+  if (hasJpegExtension) {
+    return (
+      normalizedMime === '' ||
+      normalizedMime === 'application/octet-stream' ||
+      ALLOWED_JPEG_MIMES.has(normalizedMime)
+    );
+  }
+
   if (REJECTED_NON_RAW_IMAGE_MIMES.has(normalizedMime)) {
     return false;
   }
@@ -86,7 +101,7 @@ export function assertSupportedRawFile(
 ): void {
   if (!isSupportedRawFile(mimeType, fileNames)) {
     throw new BadRequestException(
-      'Only camera RAW files are supported (.RAF, .DNG, .CR2, .CR3, .NEF, .ARW, .ORF, .RW2, ...)',
+      'Only camera RAW and JPEG files are supported (.JPG, .JPEG, .RAF, .DNG, .CR2, .CR3, .NEF, .ARW, .ORF, .RW2, ...)',
     );
   }
 }

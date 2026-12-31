@@ -75,18 +75,67 @@ describe('PhotosService (Google Drive)', () => {
     );
   });
 
-  it('rejects non-RAW files on create', async () => {
+  it('rejects unsupported non-RAW/non-JPEG files on create', async () => {
     await expect(
       service.create(userId, {
-        displayName: 'Street.JPG',
+        displayName: 'Street.PNG',
         filmStock: FilmStockId.CLASSIC_CHROME,
         params: { clarity: 0 },
         originalDriveFileId: '1ValidDriveFileId123456789',
-        originalFileName: 'Street.JPG',
-        originalMimeType: 'image/jpeg',
+        originalFileName: 'Street.PNG',
+        originalMimeType: 'image/png',
         originalSizeBytes: 1000,
       }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('allows .JPG files on create', async () => {
+    const createdEntity = {
+      id: photoId,
+      userId,
+      displayName: 'Street.JPG',
+      exifSummary: '',
+      megapixelsText: '',
+      filmStock: FilmStockId.CLASSIC_CHROME,
+      params: { clarity: 0 },
+      activeRecipeId: null,
+      source: PhotoSource.IMPORTED,
+      originalDriveFileId: '1ValidDriveFileId123456789',
+      originalFileName: 'Street.JPG',
+      originalMimeType: 'image/jpeg',
+      originalSizeBytes: 1000n,
+      thumbnailDriveFileId: null,
+      thumbnailMimeType: null,
+      thumbnailSizeBytes: 0n,
+      retouchDriveFileId: null,
+      retouchMimeType: null,
+      retouchSizeBytes: 0n,
+      subjectMaskDriveFileId: null,
+      subjectMaskMimeType: null,
+      subjectMaskSizeBytes: 0n,
+      editHistory: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    prisma.$transaction.mockImplementation(
+      async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
+    );
+    prisma.photoEdit.create.mockResolvedValue(createdEntity);
+    prisma.user.update.mockResolvedValue({ id: userId });
+
+    const result = await service.create(userId, {
+      displayName: 'Street.JPG',
+      filmStock: FilmStockId.CLASSIC_CHROME,
+      params: { clarity: 0 },
+      originalDriveFileId: '1ValidDriveFileId123456789',
+      originalFileName: 'Street.JPG',
+      originalMimeType: 'image/jpeg',
+      originalSizeBytes: 1000,
+    });
+
+    expect(result.originalFileName).toBe('Street.JPG');
+    expect(result.originalMimeType).toBe('image/jpeg');
   });
 
   it('rejects malformed Google Drive file ID on create', async () => {
