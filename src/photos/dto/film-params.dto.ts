@@ -1,4 +1,4 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -7,8 +7,11 @@ import {
   IsIn,
   IsNumber,
   IsOptional,
+  IsString,
   Max,
+  MaxLength,
   Min,
+  MinLength,
   ValidateNested,
   registerDecorator,
   type ValidationArguments,
@@ -32,6 +35,95 @@ export class SubjectPointDto {
   @IsNumber()
   @IsIn([0, 1])
   label!: number;
+}
+
+export class HealingSpotDto {
+  @ApiPropertyOptional({
+    example: 'spot_1',
+    description: 'Client-side unique identifier for selecting/removing a spot',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  id?: string;
+
+  @ApiProperty({
+    example: 0.48,
+    description: 'Normalized target center X coordinate (0..1)',
+  })
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  x!: number;
+
+  @ApiProperty({
+    example: 0.35,
+    description: 'Normalized target center Y coordinate (0..1)',
+  })
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  y!: number;
+
+  @ApiProperty({
+    example: 0.015,
+    description:
+      'Normalized brush radius relative to min(width, height) (0.001..0.25)',
+  })
+  @IsNumber()
+  @Min(0.001)
+  @Max(0.25)
+  radius!: number;
+
+  @ApiPropertyOptional({
+    example: 0.51,
+    description: 'Normalized sample source center X coordinate (0..1)',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  sourceX?: number;
+
+  @ApiPropertyOptional({
+    example: 0.36,
+    description: 'Normalized sample source center Y coordinate (0..1)',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  sourceY?: number;
+
+  @ApiPropertyOptional({
+    example: 0.5,
+    description: 'Edge feathering softness (0..1)',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  feather?: number;
+
+  @ApiPropertyOptional({
+    example: 1,
+    description: 'Blend opacity (0..1)',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  opacity?: number;
+
+  @ApiPropertyOptional({
+    enum: ['heal', 'clone'],
+    example: 'heal',
+    description: 'Spot healing blend mode: seamless heal or direct clone',
+  })
+  @IsOptional()
+  @IsIn(['heal', 'clone'])
+  mode?: 'heal' | 'clone';
 }
 
 function isSafeParamPrimitiveOrObject(value: unknown, depth = 0): boolean {
@@ -261,4 +353,15 @@ export class FilmParamsDto {
   @IsArray()
   @ArrayMaxSize(8)
   masks?: Record<string, unknown>[];
+
+  @ApiPropertyOptional({
+    type: [HealingSpotDto],
+    description: 'Non-destructive blemish/spot healing points (up to 100)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => HealingSpotDto)
+  healingSpots?: HealingSpotDto[];
 }

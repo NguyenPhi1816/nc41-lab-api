@@ -382,4 +382,86 @@ describe('PhotosService (Google Drive)', () => {
     expect(validated.params.colorChromeEffect).toBe('WEAK');
     expect(validated.params.colorChromeBlue).toBe('STRONG');
   });
+
+  it('accepts valid healingSpots in CreatePhotoDto params', async () => {
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    });
+
+    const validated = (await pipe.transform(
+      {
+        displayName: 'Portrait.JPG',
+        filmStock: FilmStockId.CLASSIC_NEG,
+        source: PhotoSource.IMPORTED,
+        originalDriveFileId: '1CopiedOriginalDriveFileId123',
+        originalFileName: 'Portrait.JPG',
+        originalMimeType: 'image/jpeg',
+        originalSizeBytes: 2_500_000,
+        params: {
+          clarity: 0,
+          healingSpots: [
+            {
+              id: 'spot_1',
+              x: 0.48,
+              y: 0.35,
+              radius: 0.015,
+              sourceX: 0.51,
+              sourceY: 0.36,
+              feather: 0.5,
+              opacity: 1,
+              mode: 'heal',
+            },
+          ],
+        },
+      },
+      { type: 'body', metatype: CreatePhotoDto },
+    )) as CreatePhotoDto;
+
+    expect(validated.params.healingSpots).toHaveLength(1);
+    expect(validated.params.healingSpots?.[0]).toMatchObject({
+      id: 'spot_1',
+      x: 0.48,
+      y: 0.35,
+      radius: 0.015,
+      sourceX: 0.51,
+      sourceY: 0.36,
+      feather: 0.5,
+      opacity: 1,
+      mode: 'heal',
+    });
+  });
+
+  it('rejects out-of-range healingSpots in CreatePhotoDto params', async () => {
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    });
+
+    await expect(
+      pipe.transform(
+        {
+          displayName: 'Portrait.JPG',
+          filmStock: FilmStockId.CLASSIC_NEG,
+          source: PhotoSource.IMPORTED,
+          originalDriveFileId: '1CopiedOriginalDriveFileId123',
+          originalFileName: 'Portrait.JPG',
+          originalMimeType: 'image/jpeg',
+          originalSizeBytes: 2_500_000,
+          params: {
+            healingSpots: [
+              {
+                x: 1.5,
+                y: 0.35,
+                radius: 0.015,
+              },
+            ],
+          },
+        },
+        { type: 'body', metatype: CreatePhotoDto },
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
 });
